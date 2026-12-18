@@ -30,51 +30,142 @@
             touch-action: manipulation;
         }
 
-        /* 磨砂玻璃膠囊按鈕 */
+        /* 歡迎頁柔和漂浮彩球動畫 (呼應數數主題，無文字干擾) */
+        @keyframes floatSlow {
+            0%, 100% { transform: translateY(0px) scale(1); }
+            50% { transform: translateY(-14px) scale(1.04); }
+        }
+        @keyframes floatAlt {
+            0%, 100% { transform: translateY(0px) scale(1); }
+            50% { transform: translateY(12px) scale(0.96); }
+        }
+        .float-slow { animation: floatSlow 6.5s ease-in-out infinite; }
+        .float-alt { animation: floatAlt 7.5s ease-in-out infinite; }
+
+        /* 歡迎頁主卡高質感立體玻璃效果 */
+        .welcome-card {
+            background: rgba(255, 255, 255, 0.88);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
+            border: 1.5px solid rgba(255, 255, 255, 0.95);
+            box-shadow:
+                0 28px 60px -15px rgba(79, 70, 229, 0.18),
+                0 12px 24px -10px rgba(15, 23, 42, 0.08),
+                inset 0 2px 0 rgba(255, 255, 255, 0.9);
+        }
+
+        /* 磨砂玻璃膠囊按鈕 (帶內高光邊緣，提升通透質感) */
         .glass-pill {
-            background: rgba(255, 255, 255, 0.90);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border: 1.5px solid rgba(255, 255, 255, 0.85);
-            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+            background: rgba(255, 255, 255, 0.88);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1.5px solid rgba(255, 255, 255, 0.92);
+            box-shadow:
+                0 10px 28px rgba(15, 23, 42, 0.16),
+                inset 0 1.5px 0 rgba(255, 255, 255, 1);
         }
 
         .glass-dark {
-            background: rgba(15, 23, 42, 0.72);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border: 1.5px solid rgba(255, 255, 255, 0.16);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.30);
+            background: rgba(255, 255, 255, 0.14);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            box-shadow:
+                0 6px 18px rgba(0, 0, 0, 0.22),
+                inset 0 1px 0 rgba(255, 255, 255, 0.22);
         }
 
-        /* 快門按鈕立體質感 */
+        /* 底部統一浮動控制列 (Gallery Dock) */
+        .floating-dock {
+            background: rgba(15, 23, 42, 0.56);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
+            border: 1.5px solid rgba(255, 255, 255, 0.16);
+            box-shadow:
+                0 16px 40px rgba(0, 0, 0, 0.36),
+                inset 0 1px 0 rgba(255, 255, 255, 0.16);
+        }
+
+        /* 立體果凍主按鈕 */
+        .btn-hero {
+            background: linear-gradient(135deg, #0ea5e9 0%, #4f46e5 55%, #7c3aed 100%);
+            box-shadow:
+                0 14px 28px -6px rgba(79, 70, 229, 0.45),
+                inset 0 2px 1px rgba(255, 255, 255, 0.38);
+            border-bottom: 4px solid rgba(49, 46, 129, 0.55);
+            transition: transform 0.14s ease, box-shadow 0.14s ease, border-bottom-width 0.14s ease;
+        }
+        .btn-hero:active {
+            transform: translateY(2px) scale(0.98);
+            border-bottom-width: 1px;
+            box-shadow: 0 6px 14px -4px rgba(79, 70, 229, 0.45);
+        }
+
+        .btn-play-hero {
+            background: linear-gradient(135deg, #fbbf24 0%, #f97316 58%, #f43f5e 100%);
+            box-shadow:
+                0 12px 26px -4px rgba(249, 115, 22, 0.52),
+                inset 0 2px 1px rgba(255, 255, 255, 0.45);
+            border-bottom: 4px solid rgba(194, 65, 12, 0.62);
+            transition: transform 0.14s ease, border-bottom-width 0.14s ease;
+        }
+        .btn-play-hero:active {
+            transform: translateY(2px) scale(0.96);
+            border-bottom-width: 1px;
+        }
+
+        /* 快門按鈕雙環質感 + 高光反光 */
         .shutter-outer {
-            width: 78px;
-            height: 78px;
+            position: relative;
+            width: 82px;
+            height: 82px;
             border-radius: 9999px;
-            background: rgba(255, 255, 255, 0.95);
-            padding: 5px;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32), inset 0 0 0 2px rgba(15, 23, 42, 0.08);
-            transition: transform 0.12s ease;
+            background: rgba(255, 255, 255, 0.96);
+            padding: 6px;
+            box-shadow:
+                0 0 0 5px rgba(255, 255, 255, 0.28),
+                0 14px 34px rgba(0, 0, 0, 0.40),
+                inset 0 0 0 1.5px rgba(15, 23, 42, 0.08);
+            transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1);
         }
         .shutter-outer:active {
-            transform: scale(0.90);
+            transform: scale(0.89);
         }
         .shutter-inner {
+            position: relative;
             width: 100%;
             height: 100%;
             border-radius: 9999px;
-            background: linear-gradient(145deg, #fb7185, #f97316);
+            background: linear-gradient(145deg, #fb7185 0%, #f97316 65%, #f59e0b 100%);
             border: 3px solid #ffffff;
-            box-shadow: inset 0 -3px 8px rgba(0, 0, 0, 0.18);
+            box-shadow: inset 0 -4px 10px rgba(154, 52, 18, 0.28), inset 0 4px 10px rgba(255, 255, 255, 0.38);
+            overflow: hidden;
+        }
+        .shutter-inner::before {
+            content: '';
+            position: absolute;
+            top: 7%;
+            left: 16%;
+            width: 68%;
+            height: 36%;
+            border-radius: 9999px;
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 100%);
         }
 
-        /* 圓標數字彈跳動畫 (無外框，只顯示圓形數字標記) */
+        /* 漸層大數字 (平板 Safari 安全不裁切) */
+        .count-gradient {
+            background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #ec4899 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        /* 糖果立體圓標數字 (無外框，只顯示高光圓形數字標記) */
         .count-badge {
             position: absolute;
-            width: var(--badge-size, 40px);
-            height: var(--badge-size, 40px);
-            font-size: var(--badge-font, 18px);
+            width: var(--badge-size, 42px);
+            height: var(--badge-size, 42px);
+            font-size: var(--badge-font, 19px);
             transform: translate(-50%, -50%) scale(0);
             border-radius: 9999px;
             display: flex;
@@ -82,26 +173,34 @@
             justify-content: center;
             font-weight: 900;
             color: #ffffff;
+            text-shadow: 0 1.5px 3px rgba(15, 23, 42, 0.35);
+            background-image: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.10) 42%, rgba(15, 23, 42, 0.20) 100%);
             border: 3px solid #ffffff;
-            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.38);
+            box-shadow:
+                0 8px 20px rgba(15, 23, 42, 0.38),
+                inset 0 -2px 4px rgba(15, 23, 42, 0.20);
             user-select: none;
             pointer-events: none;
             opacity: 0;
-            transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease, filter 0.2s ease;
+            transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.22s ease, box-shadow 0.22s ease;
         }
         .count-badge.revealed {
             opacity: 1;
             transform: translate(-50%, -50%) scale(1);
         }
         .count-badge.preview-dim {
-            opacity: 0.42;
+            opacity: 0.44;
             transform: translate(-50%, -50%) scale(0.76);
+            filter: saturate(0.85);
         }
         .count-badge.active-dot {
             opacity: 1;
-            transform: translate(-50%, -50%) scale(1.24);
+            transform: translate(-50%, -50%) scale(1.26);
             z-index: 45;
-            box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.72), 0 10px 26px rgba(15, 23, 42, 0.46);
+            box-shadow:
+                0 0 0 6px rgba(255, 255, 255, 0.78),
+                0 0 28px rgba(251, 191, 36, 0.65),
+                0 12px 28px rgba(15, 23, 42, 0.46);
         }
         .count-badge.editable {
             pointer-events: auto;
@@ -110,17 +209,17 @@
             transform: translate(-50%, -50%) scale(1);
         }
         .count-badge.editable:active {
-            transform: translate(-50%, -50%) scale(0.86);
+            transform: translate(-50%, -50%) scale(0.85);
         }
         .count-badge.editable::after {
             content: '×';
             position: absolute;
             top: -7px;
             right: -7px;
-            width: 19px;
-            height: 19px;
+            width: 20px;
+            height: 20px;
             border-radius: 9999px;
-            background: #ef4444;
+            background: linear-gradient(135deg, #f43f5e, #dc2626);
             color: #ffffff;
             border: 2px solid #ffffff;
             font-size: 12px;
@@ -129,34 +228,60 @@
             align-items: center;
             justify-content: center;
             line-height: 1;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+            text-shadow: none;
+            box-shadow: 0 3px 8px rgba(0, 0, 0, 0.30);
         }
 
-        /* 圓形脈動聚光燈 (無方形外框，溫柔突出當前正在數的物件) */
+        /* 柔和雙環圓形聚光燈 (無方形外框，溫柔突出當前正在數的物件) */
         .focus-halo {
             position: absolute;
-            width: calc(var(--badge-size, 40px) * 2.55);
-            height: calc(var(--badge-size, 40px) * 2.55);
+            width: calc(var(--badge-size, 42px) * 2.7);
+            height: calc(var(--badge-size, 42px) * 2.7);
             border-radius: 9999px;
             transform: translate(-50%, -50%);
             pointer-events: none;
-            background: radial-gradient(circle, rgba(255, 255, 255, 0.46) 0%, rgba(251, 191, 36, 0.28) 45%, rgba(251, 191, 36, 0) 74%);
-            transition: left 0.34s cubic-bezier(0.22, 1, 0.36, 1), top 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
-            animation: haloPulse 1.3s ease-in-out infinite;
+            background: radial-gradient(circle, rgba(255, 255, 255, 0.52) 0%, rgba(251, 191, 36, 0.30) 42%, rgba(251, 191, 36, 0) 74%);
+            transition: left 0.36s cubic-bezier(0.22, 1, 0.36, 1), top 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+            animation: haloPulse 1.35s ease-in-out infinite;
+        }
+        .focus-halo::after {
+            content: '';
+            position: absolute;
+            inset: 14%;
+            border-radius: 9999px;
+            border: 2.5px solid rgba(255, 255, 255, 0.72);
+            animation: haloRing 1.35s ease-out infinite;
         }
         @keyframes haloPulse {
             0%, 100% { transform: translate(-50%, -50%) scale(0.95); }
             50% { transform: translate(-50%, -50%) scale(1.12); }
         }
+        @keyframes haloRing {
+            0% { transform: scale(0.65); opacity: 0.9; }
+            100% { transform: scale(1.38); opacity: 0; }
+        }
 
         /* 大數字跳動回饋 */
         @keyframes popNumber {
             0% { transform: scale(1); }
-            40% { transform: scale(1.22); }
+            42% { transform: scale(1.24); }
             100% { transform: scale(1); }
         }
         .pop-number {
-            animation: popNumber 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+            animation: popNumber 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        /* 相機畫面上下極柔和暗角，令白色浮動按鈕更清晰立體 */
+        .edge-scrim-top {
+            background: linear-gradient(180deg, rgba(15, 23, 42, 0.40) 0%, rgba(15, 23, 42, 0) 100%);
+        }
+        .edge-scrim-bottom {
+            background: linear-gradient(0deg, rgba(15, 23, 42, 0.48) 0%, rgba(15, 23, 42, 0) 100%);
+        }
+
+        /* 相片舞台深邃畫廊背景 */
+        .gallery-bg {
+            background: radial-gradient(ellipse at 50% 0%, #243354 0%, #111827 58%, #090d16 100%);
         }
 
         /* 安全區內距 (照顧 iPad / 全面屏手機) */
@@ -175,55 +300,83 @@
     <input id="importFileInput" type="file" accept=".json,application/json" class="hidden">
 
     <!-- 浮動簡潔提示訊息 -->
-    <div id="toastBanner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-[90] px-4 py-2 rounded-full bg-slate-900/90 text-white text-sm font-bold shadow-xl pointer-events-none transition-opacity whitespace-nowrap"></div>
+    <div id="toastBanner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-[90] px-5 py-2.5 rounded-full bg-slate-900/90 backdrop-blur-md border border-white/15 text-white text-sm font-black shadow-2xl pointer-events-none transition-opacity whitespace-nowrap"></div>
 
     <!-- ================================================================
          畫面 1：極簡歡迎及相機授權頁
          ================================================================ -->
-    <section id="welcomeView" class="fixed inset-0 z-30 flex flex-col items-center justify-center p-6 bg-gradient-to-br from-amber-50 via-sky-50 to-indigo-100">
-        <div class="w-full max-w-sm bg-white/92 backdrop-blur-xl rounded-[32px] p-8 shadow-2xl border border-white/80 flex flex-col items-center text-center">
-            <!-- 內聯 SVG 標誌：象徵鏡頭與彩色圓標數數 -->
-            <div class="w-24 h-24 rounded-3xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-violet-500 shadow-lg flex items-center justify-center mb-5">
-                <svg class="w-14 h-14 text-white" viewBox="0 0 64 64" fill="none">
-                    <rect x="8" y="16" width="48" height="36" rx="12" stroke="currentColor" stroke-width="4.5"/>
-                    <path d="M22 16l4-7h12l4 7" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/>
-                    <circle cx="25" cy="34" r="6" fill="#FDE047"/>
-                    <circle cx="39" cy="29" r="5" fill="#4ADE80"/>
-                    <circle cx="39" cy="41" r="4.5" fill="#FB7185"/>
+    <section id="welcomeView" class="fixed inset-0 z-30 flex flex-col items-center justify-center p-5 sm:p-6 overflow-y-auto bg-gradient-to-br from-rose-50 via-amber-50 to-sky-100">
+        <!-- 柔和背景裝飾彩珠 (象徵數數彩標，純視覺零干擾) -->
+        <div class="pointer-events-none fixed inset-0 overflow-hidden z-0">
+            <div class="float-slow absolute -top-12 -left-10 w-56 h-56 rounded-full bg-gradient-to-br from-amber-200/70 to-orange-200/40 blur-2xl"></div>
+            <div class="float-alt absolute top-16 -right-14 w-64 h-64 rounded-full bg-gradient-to-br from-sky-200/75 to-indigo-200/45 blur-2xl"></div>
+            <div class="float-alt absolute -bottom-16 left-8 w-64 h-64 rounded-full bg-gradient-to-tr from-rose-200/65 to-pink-100/40 blur-2xl"></div>
+            <div class="float-slow absolute bottom-12 right-10 w-44 h-44 rounded-full bg-gradient-to-tr from-emerald-200/65 to-teal-100/40 blur-2xl"></div>
+            <!-- 浮動迷你糖果圓點 -->
+            <span class="float-slow hidden sm:flex absolute top-[18%] left-[14%] w-12 h-12 rounded-full bg-gradient-to-br from-rose-400 to-orange-400 border-4 border-white/80 shadow-lg items-center justify-center text-white font-black text-lg opacity-85">1</span>
+            <span class="float-alt hidden sm:flex absolute top-[24%] right-[15%] w-11 h-11 rounded-full bg-gradient-to-br from-sky-400 to-indigo-500 border-4 border-white/80 shadow-lg items-center justify-center text-white font-black text-lg opacity-85">2</span>
+            <span class="float-slow hidden sm:flex absolute bottom-[22%] left-[18%] w-10 h-10 rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 border-4 border-white/80 shadow-lg items-center justify-center text-white font-black text-base opacity-80">3</span>
+            <span class="float-alt hidden sm:flex absolute bottom-[20%] right-[16%] w-12 h-12 rounded-full bg-gradient-to-br from-violet-400 to-fuchsia-500 border-4 border-white/80 shadow-lg items-center justify-center text-white font-black text-lg opacity-80">4</span>
+        </div>
+
+        <div class="relative z-10 w-full max-w-[370px] welcome-card rounded-[36px] p-7 sm:p-8 flex flex-col items-center text-center">
+            <!-- 內聯 SVG 標誌：立體相機與彩色數數圓標 -->
+            <div class="relative w-24 h-24 sm:w-28 sm:h-28 rounded-[30px] bg-gradient-to-tr from-sky-500 via-indigo-500 to-fuchsia-500 shadow-xl shadow-indigo-300/50 flex items-center justify-center mb-5 ring-4 ring-white/90">
+                <div class="absolute inset-x-3 top-2 h-8 rounded-full bg-white/25 blur-xs"></div>
+                <svg class="relative w-14 h-14 sm:w-16 sm:h-16 text-white drop-shadow" viewBox="0 0 64 64" fill="none">
+                    <rect x="8" y="17" width="48" height="35" rx="12" stroke="currentColor" stroke-width="4.5" fill="rgba(255,255,255,0.12)"/>
+                    <path d="M22 17l4-7h12l4 7" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round" fill="rgba(255,255,255,0.12)"/>
+                    <circle cx="25" cy="35" r="6.5" fill="#FDE047" stroke="#ffffff" stroke-width="2"/>
+                    <circle cx="39" cy="29" r="5.2" fill="#4ADE80" stroke="#ffffff" stroke-width="2"/>
+                    <circle cx="39.5" cy="41.5" r="4.8" fill="#FB7185" stroke="#ffffff" stroke-width="2"/>
                 </svg>
             </div>
 
-            <h1 class="text-4xl font-black tracking-tight text-slate-800 mb-6">數數看</h1>
+            <h1 class="text-4xl font-black tracking-tight bg-gradient-to-r from-slate-800 via-indigo-800 to-violet-700 bg-clip-text text-transparent mb-2">數數看</h1>
+            <!-- 簡潔彩色圓點裝飾 -->
+            <div class="flex items-center gap-1.5 mb-7" aria-hidden="true">
+                <span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-violet-400"></span>
+            </div>
 
             <!-- 主要按鈕：開啟相機 -->
-            <button id="startCameraBtn" type="button" class="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xl font-black shadow-lg shadow-indigo-200 active:scale-95 transition-transform flex items-center justify-center gap-3 mb-4">
-                <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <button id="startCameraBtn" type="button" class="btn-hero w-full py-4 px-6 rounded-2xl text-white text-xl font-black flex items-center justify-center gap-3 mb-5">
+                <svg class="w-7 h-7 drop-shadow-sm" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M3 8a2 2 0 012-2h3l2-2h4l2 2h3a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V8z"/>
                     <circle cx="12" cy="13" r="3.5"/>
                 </svg>
                 <span>開啟相機</span>
             </button>
 
-            <!-- 輔助快速入口 -->
-            <div class="grid grid-cols-3 gap-2.5 w-full">
-                <button id="welcomePhotoBtn" type="button" class="py-3 px-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold flex flex-col items-center gap-1 active:scale-95 transition-transform">
-                    <svg class="w-6 h-6 text-sky-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                        <rect x="3" y="4" width="18" height="16" rx="3"/>
-                        <circle cx="9" cy="10" r="1.5"/>
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 16l-5-5-6 6-2-2-5 5"/>
-                    </svg>
+            <!-- 輔助快速入口 (柔和彩色分區，一望即明) -->
+            <div class="grid grid-cols-3 gap-3 w-full">
+                <button id="welcomePhotoBtn" type="button" class="py-3.5 px-2 rounded-2xl bg-sky-50/90 hover:bg-sky-100 border border-sky-200/70 text-sky-900 text-sm font-black flex flex-col items-center gap-1.5 shadow-sm active:scale-95 transition-all">
+                    <span class="w-10 h-10 rounded-xl bg-white shadow-sm flex items-center justify-center text-sky-500">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                            <rect x="3" y="4" width="18" height="16" rx="3"/>
+                            <circle cx="9" cy="10" r="1.5"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 16l-5-5-6 6-2-2-5 5"/>
+                        </svg>
+                    </span>
                     <span>相片</span>
                 </button>
-                <button id="welcomeDemoBtn" type="button" class="py-3 px-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold flex flex-col items-center gap-1 active:scale-95 transition-transform">
-                    <svg class="w-6 h-6 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                        <polygon points="8,5 19,12 8,19" fill="currentColor" stroke="none"/>
-                    </svg>
+                <button id="welcomeDemoBtn" type="button" class="py-3.5 px-2 rounded-2xl bg-emerald-50/90 hover:bg-emerald-100 border border-emerald-200/70 text-emerald-900 text-sm font-black flex flex-col items-center gap-1.5 shadow-sm active:scale-95 transition-all">
+                    <span class="w-10 h-10 rounded-xl bg-white shadow-sm flex items-center justify-center text-emerald-500">
+                        <svg class="w-5 h-5 translate-x-0.5" fill="currentColor" viewBox="0 0 24 24">
+                            <polygon points="8,5 19,12 8,19"/>
+                        </svg>
+                    </span>
                     <span>試玩</span>
                 </button>
-                <button id="welcomeBrainBtn" type="button" class="py-3 px-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold flex flex-col items-center gap-1 active:scale-95 transition-transform">
-                    <svg class="w-6 h-6 text-violet-600" fill="currentColor" viewBox="0 0 24 24">
-                        <path d="M12 2l2.2 5.4L20 9.2l-5.8 2L12 17l-2.2-5.8L4 9.2l5.8-1.8L12 2z"/>
-                    </svg>
+                <button id="welcomeBrainBtn" type="button" class="py-3.5 px-2 rounded-2xl bg-violet-50/90 hover:bg-violet-100 border border-violet-200/70 text-violet-900 text-sm font-black flex flex-col items-center gap-1.5 shadow-sm active:scale-95 transition-all">
+                    <span class="w-10 h-10 rounded-xl bg-white shadow-sm flex items-center justify-center text-violet-500">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M12 2l2.2 5.4L20 9.2l-5.8 2L12 17l-2.2-5.8L4 9.2l5.8-1.8L12 2z"/>
+                        </svg>
+                    </span>
                     <span>記憶庫</span>
                 </button>
             </div>
@@ -242,58 +395,72 @@
         <!-- 圓標與數字疊加畫布 (無方框) -->
         <canvas id="liveOverlayCanvas" class="absolute inset-0 w-full h-full pointer-events-none z-10"></canvas>
 
+        <!-- 極柔和邊緣漸層，增強浮動按鈕對比 -->
+        <div class="edge-scrim-top pointer-events-none absolute top-0 left-0 right-0 h-28 z-[15]"></div>
+        <div class="edge-scrim-bottom pointer-events-none absolute bottom-0 left-0 right-0 h-32 z-[15]"></div>
+
         <!-- 頂部懸浮狀態與大數字顯示 -->
         <div class="safe-top absolute top-0 left-0 right-0 z-20 flex items-start justify-between px-4 sm:px-6 pointer-events-none">
             <!-- 左上角：偵測狀態膠囊 + 輪廓透視眼 -->
             <div class="flex items-center gap-2 pointer-events-auto">
-                <button id="modelStatusPill" type="button" aria-label="切換演算法或已學物件" class="glass-pill flex items-center gap-2 px-3.5 py-2.5 rounded-full active:scale-95 transition-transform">
-                    <span id="modelStatusDot" class="w-3 h-3 rounded-full bg-emerald-500"></span>
-                    <span id="modelStatusText" class="text-sm font-black text-slate-700">準備中</span>
+                <button id="modelStatusPill" type="button" aria-label="切換演算法或已學物件" class="glass-pill h-11 sm:h-12 flex items-center gap-2.5 px-4 rounded-full active:scale-95 transition-transform">
+                    <span id="modelStatusDot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20 shrink-0"></span>
+                    <span id="modelStatusText" class="text-sm sm:text-base font-black text-slate-700 tracking-tight">準備中</span>
                     <span id="liveBrainIcon" class="hidden w-4 h-4 text-violet-600 flex items-center justify-center">
                         <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
                             <path d="M12 2l2.2 5.4L20 9.2l-5.8 2L12 17l-2.2-5.8L4 9.2l5.8-1.8L12 2z"/>
                         </svg>
                     </span>
                 </button>
-                <button id="debugMaskBtn" type="button" aria-label="檢視辨識輪廓" class="glass-pill w-11 h-11 rounded-full flex items-center justify-center text-slate-600 active:scale-90 transition-all">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <button id="debugMaskBtn" type="button" aria-label="檢視辨識輪廓" class="glass-pill w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-slate-600 active:scale-90 transition-all">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S6.5 5.5 12 5.5 21.5 12 21.5 12 17.5 18.5 12 18.5 2.5 12 2.5 12z"/>
                         <circle cx="12" cy="12" r="3"/>
                     </svg>
                 </button>
             </div>
 
-            <!-- 右上角：超大即時數量牌 (點擊會讀出數字) -->
-            <button id="liveCountPill" type="button" aria-label="讀出數量" class="pointer-events-auto glass-pill min-w-[84px] h-[74px] px-5 rounded-3xl flex items-center justify-center active:scale-90 transition-transform">
-                <span id="liveCountNumber" class="text-5xl font-black tracking-tight text-indigo-600 leading-none">0</span>
+            <!-- 右上角：超大立體即時數量牌 (點擊會讀出數字) -->
+            <button id="liveCountPill" type="button" aria-label="讀出數量" class="pointer-events-auto relative glass-pill min-w-[88px] h-[78px] px-5 rounded-[26px] flex items-center justify-center active:scale-90 transition-transform">
+                <span id="liveCountNumber" class="inline-block px-1 pb-0.5 text-5xl font-black tracking-tight count-gradient leading-none">0</span>
+                <span class="pointer-events-none absolute bottom-1.5 right-2 w-4 h-4 rounded-full bg-indigo-50 text-indigo-400 flex items-center justify-center">
+                    <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H3v6h3l5 4V5z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M16 9.5a4 4 0 010 5"/>
+                    </svg>
+                </span>
             </button>
         </div>
 
-        <!-- 底部操作列：相片、快門、轉鏡頭與音效 -->
-        <div class="safe-bottom absolute bottom-0 left-0 right-0 z-20 flex items-center justify-between px-6 sm:px-10">
+        <!-- 底部操作列：三欄等寬佈局，確保快門永遠精準置中 -->
+        <div class="safe-bottom absolute bottom-0 left-0 right-0 z-20 flex items-center justify-between px-5 sm:px-10">
             <!-- 左：上載相片 -->
-            <button id="livePhotoBtn" type="button" aria-label="揀選相片" class="glass-pill w-14 h-14 rounded-2xl flex items-center justify-center text-slate-700 active:scale-90 transition-transform">
-                <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                    <rect x="3" y="4" width="18" height="16" rx="3"/>
-                    <circle cx="9" cy="10" r="1.5"/>
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 16l-5-5-6 6-2-2-5 5"/>
-                </svg>
-            </button>
+            <div class="flex-1 flex items-center justify-start">
+                <button id="livePhotoBtn" type="button" aria-label="揀選相片" class="glass-pill w-14 h-14 rounded-2xl flex items-center justify-center text-slate-700 active:scale-90 transition-transform">
+                    <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="3"/>
+                        <circle cx="9" cy="10" r="1.5"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 16l-5-5-6 6-2-2-5 5"/>
+                    </svg>
+                </button>
+            </div>
 
             <!-- 中：影相慢慢逐個數快門 -->
-            <button id="shutterBtn" type="button" aria-label="影相逐個數" class="shutter-outer">
-                <div class="shutter-inner"></div>
-            </button>
+            <div class="shrink-0 flex items-center justify-center">
+                <button id="shutterBtn" type="button" aria-label="影相逐個數" class="shutter-outer">
+                    <div class="shutter-inner"></div>
+                </button>
+            </div>
 
             <!-- 右：轉前後鏡頭 + 音效開關 -->
-            <div class="flex items-center gap-2.5">
-                <button id="flipCameraBtn" type="button" aria-label="轉鏡頭" class="glass-pill w-12 h-12 rounded-2xl flex items-center justify-center text-slate-700 active:scale-90 transition-transform">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <div class="flex-1 flex items-center justify-end gap-2.5">
+                <button id="flipCameraBtn" type="button" aria-label="轉鏡頭" class="glass-pill w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-slate-700 active:scale-90 transition-transform">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M4 10a8 8 0 0114-4l2 2m0-5v5h-5"/>
                         <path stroke-linecap="round" stroke-linejoin="round" d="M20 14a8 8 0 01-14 4l-2-2m0 5v-5h5"/>
                     </svg>
                 </button>
-                <button id="liveSoundBtn" type="button" aria-label="音效開關" class="glass-pill w-12 h-12 rounded-2xl flex items-center justify-center text-slate-700 active:scale-90 transition-transform">
+                <button id="liveSoundBtn" type="button" aria-label="音效開關" class="glass-pill w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-slate-700 active:scale-90 transition-transform">
                     <svg class="sound-on-icon w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H3v6h3l5 4V5z"/>
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/>
@@ -310,30 +477,30 @@
     <!-- ================================================================
          畫面 3：影相逐個慢慢數模式
          ================================================================ -->
-    <section id="photoView" class="hidden fixed inset-0 z-20 flex flex-col bg-slate-900">
+    <section id="photoView" class="hidden fixed inset-0 z-20 flex flex-col gallery-bg">
         <!-- 頂部列 -->
-        <div class="safe-top px-4 pb-2 flex items-center justify-between gap-2 shrink-0 z-30">
+        <div class="safe-top px-4 sm:px-6 pb-2 flex items-center justify-between gap-2 shrink-0 z-30">
             <div class="flex items-center gap-2 min-w-0">
-                <button id="backToCameraBtn" type="button" aria-label="返回相機" class="glass-pill w-12 h-12 rounded-full flex items-center justify-center text-slate-700 active:scale-90 transition-transform shrink-0">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24">
+                <button id="backToCameraBtn" type="button" aria-label="返回相機" class="glass-pill w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-slate-700 active:scale-90 transition-transform shrink-0">
+                    <svg class="w-6 h-6 -translate-x-0.5" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
                     </svg>
                 </button>
-                <button id="photoCategoryTag" type="button" class="glass-pill px-4 h-12 rounded-full flex items-center gap-2 active:scale-95 transition-transform max-w-[160px] sm:max-w-[220px]">
-                    <span class="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0"></span>
+                <button id="photoCategoryTag" type="button" class="glass-pill px-4 h-11 sm:h-12 rounded-full flex items-center gap-2 active:scale-95 transition-transform max-w-[155px] sm:max-w-[230px]">
+                    <span class="w-2.5 h-2.5 rounded-full bg-indigo-500 ring-4 ring-indigo-500/20 shrink-0"></span>
                     <span id="photoCategoryText" class="text-sm sm:text-base font-black text-slate-800 truncate">自動</span>
                 </button>
             </div>
 
             <!-- 右上角：輪廓透視、音效、進度數牌 -->
             <div class="flex items-center gap-2 shrink-0">
-                <button id="photoDebugBtn" type="button" aria-label="檢視辨識輪廓" class="glass-pill w-11 h-11 rounded-full flex items-center justify-center text-slate-600 active:scale-90 transition-all">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <button id="photoDebugBtn" type="button" aria-label="檢視辨識輪廓" class="glass-pill w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-slate-600 active:scale-90 transition-all">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S6.5 5.5 12 5.5 21.5 12 21.5 12 17.5 18.5 12 18.5 2.5 12 2.5 12z"/>
                         <circle cx="12" cy="12" r="3"/>
                     </svg>
                 </button>
-                <button id="photoSoundBtn" type="button" aria-label="音效開關" class="glass-pill w-11 h-11 rounded-full flex items-center justify-center text-slate-700 active:scale-90 transition-transform">
+                <button id="photoSoundBtn" type="button" aria-label="音效開關" class="glass-pill w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-slate-700 active:scale-90 transition-transform">
                     <svg class="sound-on-icon w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H3v6h3l5 4V5z"/>
                         <path stroke-linecap="round" stroke-linejoin="round" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/>
@@ -343,9 +510,9 @@
                         <path stroke-linecap="round" stroke-linejoin="round" d="M22 9l-6 6M16 9l6 6"/>
                     </svg>
                 </button>
-                <button id="photoCountBadge" type="button" class="glass-pill h-11 px-4 rounded-full flex items-baseline gap-1 font-black active:scale-95 transition-transform">
-                    <span id="photoCountCurrent" class="text-2xl text-indigo-600 leading-none">0</span>
-                    <span class="text-sm text-slate-400">/</span>
+                <button id="photoCountBadge" type="button" class="glass-pill h-11 sm:h-12 px-4 rounded-full flex items-baseline gap-1 font-black active:scale-95 transition-transform">
+                    <span id="photoCountCurrent" class="inline-block text-2xl count-gradient leading-none">0</span>
+                    <span class="text-sm text-slate-300 font-black">/</span>
                     <span id="photoCountTotal" class="text-lg text-slate-700 leading-none">0</span>
                 </button>
             </div>
@@ -355,9 +522,9 @@
         <div id="groupPickerBar" class="hidden px-4 pb-2 flex items-center justify-center gap-2 overflow-x-auto shrink-0 z-20"></div>
 
         <!-- 相片舞台 -->
-        <div id="photoStage" class="relative flex-1 min-h-0 flex items-center justify-center p-2 sm:p-4 overflow-hidden">
-            <div id="stageInner" class="relative inline-block max-w-full max-h-full leading-none rounded-3xl overflow-hidden shadow-2xl bg-slate-800">
-                <img id="capturedImage" alt="已拍攝的物件" class="block max-w-full max-h-[calc(100dvh-220px)] w-auto h-auto object-contain select-none pointer-events-none">
+        <div id="photoStage" class="relative flex-1 min-h-0 flex items-center justify-center p-3 sm:p-5 overflow-hidden">
+            <div id="stageInner" class="relative inline-block max-w-full max-h-full leading-none rounded-[28px] overflow-hidden ring-1 ring-white/20 shadow-[0_24px_60px_rgba(0,0,0,0.55)] bg-slate-800">
+                <img id="capturedImage" alt="已拍攝的物件" class="block max-w-full max-h-[calc(100dvh-235px)] sm:max-h-[calc(100dvh-225px)] w-auto h-auto object-contain select-none pointer-events-none">
                 <!-- 輪廓透視覆蓋層 -->
                 <canvas id="photoDebugCanvas" class="hidden absolute inset-0 w-full h-full pointer-events-none z-10"></canvas>
                 <!-- 圓形焦點光暈 (無方框) -->
@@ -369,10 +536,13 @@
             </div>
 
             <!-- 分析中進度指示 -->
-            <div id="analyzingOverlay" class="hidden absolute inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-sm">
-                <div class="bg-white rounded-3xl px-7 py-5 shadow-2xl flex items-center gap-4">
-                    <div class="w-8 h-8 rounded-full border-4 border-indigo-200 border-t-indigo-600 animate-spin"></div>
-                    <span id="analyzingText" class="text-lg font-black text-slate-800">搵緊重複物件...</span>
+            <div id="analyzingOverlay" class="hidden absolute inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-sm">
+                <div class="glass-pill rounded-[28px] px-7 py-5 shadow-2xl flex items-center gap-4">
+                    <div class="relative w-9 h-9 shrink-0">
+                        <div class="absolute inset-0 rounded-full border-4 border-indigo-200/70"></div>
+                        <div class="absolute inset-0 rounded-full border-4 border-transparent border-t-indigo-600 border-r-violet-500 animate-spin"></div>
+                    </div>
+                    <span id="analyzingText" class="text-lg font-black text-slate-800 tracking-tight">搵緊重複物件...</span>
                 </div>
             </div>
 
@@ -381,72 +551,78 @@
         </div>
 
         <!-- ± 自學習迷你工具列 (平時隱藏) -->
-        <div id="learnToolbar" class="hidden px-4 pb-2 flex items-center justify-center gap-2 flex-wrap shrink-0 z-30">
-            <span id="learnHintText" class="px-3 py-1.5 rounded-full bg-white/15 text-white text-xs font-bold">點物件加 · 點數刪</span>
-            <button id="findSimilarBtn" type="button" class="px-4 py-2 rounded-full bg-violet-500 text-white text-sm font-black shadow-lg active:scale-95 transition-transform">搵同類</button>
-            <button id="saveProfileOpenBtn" type="button" class="px-4 py-2 rounded-full bg-emerald-500 text-white text-sm font-black shadow-lg active:scale-95 transition-transform">記低</button>
-            <button id="doneLearnBtn" type="button" class="px-4 py-2 rounded-full bg-white text-slate-800 text-sm font-black shadow-lg active:scale-95 transition-transform">完成</button>
+        <div id="learnToolbar" class="hidden px-4 pb-2 flex items-center justify-center shrink-0 z-30">
+            <div class="floating-dock rounded-full px-3 py-2 flex items-center justify-center gap-2 flex-wrap">
+                <span id="learnHintText" class="px-3 py-1 rounded-full bg-white/10 text-white/95 text-xs font-bold">點物件加 · 點數刪</span>
+                <button id="findSimilarBtn" type="button" class="px-4 py-1.5 rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white text-sm font-black shadow-lg active:scale-95 transition-transform">搵同類</button>
+                <button id="saveProfileOpenBtn" type="button" class="px-4 py-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-sm font-black shadow-lg active:scale-95 transition-transform">記低</button>
+                <button id="doneLearnBtn" type="button" class="px-4 py-1.5 rounded-full bg-white text-slate-800 text-sm font-black shadow-lg active:scale-95 transition-transform">完成</button>
+            </div>
         </div>
 
-        <!-- 底部播放與控制列 -->
-        <div class="safe-bottom px-4 pt-2 flex items-center justify-center gap-2.5 sm:gap-4 shrink-0 z-30">
-            <!-- 重數 -->
-            <button id="replayBtn" type="button" aria-label="重新開始數" class="glass-dark w-13 h-13 sm:w-14 sm:h-14 p-3 rounded-2xl flex items-center justify-center text-white active:scale-90 transition-transform">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 112.3 5.6"/>
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v5h5"/>
-                </svg>
-            </button>
+        <!-- 底部統一浮動控制列 (修復原本 w-13/h-13 無效尺寸，令平板手機同樣整齊美觀) -->
+        <div class="safe-bottom px-3 sm:px-6 pt-1 pb-2 flex items-center justify-center shrink-0 z-30">
+            <div class="floating-dock rounded-[30px] px-2.5 sm:px-4 py-2 sm:py-2.5 flex items-center justify-center gap-2 sm:gap-3.5">
+                <!-- 重數 -->
+                <button id="replayBtn" type="button" aria-label="重新開始數" class="glass-dark w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-white active:scale-90 transition-transform shrink-0">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 112.3 5.6"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v5h5"/>
+                    </svg>
+                </button>
 
-            <!-- 開始 / 暫停 -->
-            <button id="playPauseBtn" type="button" aria-label="開始或暫停" class="h-14 sm:h-16 px-7 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-white shadow-xl flex items-center justify-center gap-2 active:scale-95 transition-transform font-black text-lg">
-                <svg id="playIcon" class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24">
-                    <polygon points="7,5 20,12 7,19"/>
-                </svg>
-                <svg id="pauseIcon" class="w-7 h-7 hidden" fill="currentColor" viewBox="0 0 24 24">
-                    <rect x="6" y="5" width="4.5" height="14" rx="1.5"/>
-                    <rect x="13.5" y="5" width="4.5" height="14" rx="1.5"/>
-                </svg>
-                <span id="playPauseText">數數</span>
-            </button>
+                <!-- 開始 / 暫停 -->
+                <button id="playPauseBtn" type="button" aria-label="開始或暫停" class="btn-play-hero h-12 sm:h-14 px-5 sm:px-7 rounded-2xl text-white flex items-center justify-center gap-2 font-black text-base sm:text-lg shrink-0">
+                    <svg id="playIcon" class="w-6 h-6 sm:w-7 sm:h-7" fill="currentColor" viewBox="0 0 24 24">
+                        <polygon points="7,5 20,12 7,19"/>
+                    </svg>
+                    <svg id="pauseIcon" class="w-6 h-6 sm:w-7 sm:h-7 hidden" fill="currentColor" viewBox="0 0 24 24">
+                        <rect x="6" y="5" width="4.5" height="14" rx="1.5"/>
+                        <rect x="13.5" y="5" width="4.5" height="14" rx="1.5"/>
+                    </svg>
+                    <span id="playPauseText">數數</span>
+                </button>
 
-            <!-- 單步：下一個 -->
-            <button id="nextStepBtn" type="button" aria-label="下一個" class="glass-dark h-13 sm:h-14 px-4 rounded-2xl flex items-center justify-center text-white font-black active:scale-90 transition-transform">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
-                </svg>
-            </button>
+                <!-- 單步：下一個 -->
+                <button id="nextStepBtn" type="button" aria-label="下一個" class="glass-dark w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-white font-black active:scale-90 transition-transform shrink-0">
+                    <svg class="w-6 h-6 translate-x-0.5" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+                    </svg>
+                </button>
 
-            <!-- 速度切換 -->
-            <button id="speedBtn" type="button" aria-label="切換速度" class="glass-dark h-13 sm:h-14 px-3.5 rounded-2xl flex items-center justify-center text-white text-sm font-black active:scale-90 transition-transform min-w-[54px]">
-                <span id="speedText">慢</span>
-            </button>
+                <!-- 速度切換 -->
+                <button id="speedBtn" type="button" aria-label="切換速度" class="glass-dark h-12 sm:h-14 px-3 sm:px-4 rounded-2xl flex items-center justify-center text-white text-sm sm:text-base font-black active:scale-90 transition-transform min-w-[48px] sm:min-w-[56px] shrink-0">
+                    <span id="speedText">慢</span>
+                </button>
 
-            <!-- ± 修正 / 自學習按鈕 -->
-            <button id="editModeBtn" type="button" aria-label="加減修正及學習" class="glass-dark w-13 h-13 sm:w-14 sm:h-14 p-3 rounded-2xl flex items-center justify-center text-white font-black text-xl active:scale-90 transition-all">
-                ±
-            </button>
+                <!-- ± 修正 / 自學習按鈕 -->
+                <button id="editModeBtn" type="button" aria-label="加減修正及學習" class="glass-dark w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-white font-black text-xl active:scale-90 transition-all shrink-0">
+                    ±
+                </button>
+            </div>
         </div>
     </section>
 
     <!-- ================================================================
          彈窗 1：演算法切換 & 記憶庫 (無多餘文字)
          ================================================================ -->
-    <div id="brainModal" class="hidden fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-900/55 backdrop-blur-sm p-3 sm:p-6">
-        <div class="w-full max-w-md max-h-[82dvh] bg-white rounded-[28px] shadow-2xl flex flex-col overflow-hidden">
+    <div id="brainModal" class="hidden fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-md p-3 sm:p-6">
+        <div class="w-full max-w-md max-h-[84dvh] bg-white/96 backdrop-blur-xl rounded-[32px] shadow-2xl border border-white/80 flex flex-col overflow-hidden">
             <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-                <h2 class="text-lg font-black text-slate-800 flex items-center gap-2">
-                    <svg class="w-5 h-5 text-violet-600" fill="currentColor" viewBox="0 0 24 24">
-                        <path d="M12 2l2.2 5.4L20 9.2l-5.8 2L12 17l-2.2-5.8L4 9.2l5.8-1.8L12 2z"/>
-                    </svg>
+                <h2 class="text-lg font-black text-slate-800 flex items-center gap-2.5">
+                    <span class="w-9 h-9 rounded-xl bg-gradient-to-tr from-violet-500 to-fuchsia-500 text-white shadow-md shadow-violet-200 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M12 2l2.2 5.4L20 9.2l-5.8 2L12 17l-2.2-5.8L4 9.2l5.8-1.8L12 2z"/>
+                        </svg>
+                    </span>
                     <span>辨識與記憶庫</span>
                 </h2>
-                <button id="closeBrainModalBtn" type="button" aria-label="關閉" class="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 font-black active:scale-90">✕</button>
+                <button id="closeBrainModalBtn" type="button" aria-label="關閉" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-black active:scale-90 transition-all">✕</button>
             </div>
 
             <div class="flex-1 overflow-y-auto p-4 space-y-3">
                 <!-- 演算法快速切換列 -->
-                <div id="algoModeBar" class="grid grid-cols-4 gap-1.5 p-1 rounded-2xl bg-slate-100">
+                <div id="algoModeBar" class="grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-slate-100/90 border border-slate-200/60">
                     <button type="button" data-algo="auto" class="algo-opt py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all">自動</button>
                     <button type="button" data-algo="contour" class="algo-opt py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all">輪廓</button>
                     <button type="button" data-algo="plain" class="algo-opt py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all">淨色</button>
@@ -456,7 +632,7 @@
                 <!-- 自動模式選項 -->
                 <button id="selectAutoModeBtn" type="button" class="w-full flex items-center justify-between px-4 py-3 rounded-2xl border-2 border-indigo-500 bg-indigo-50 transition-all active:scale-[0.98]">
                     <div class="flex items-center gap-3">
-                        <span class="w-9 h-9 rounded-xl bg-indigo-500 text-white flex items-center justify-center font-black">自</span>
+                        <span class="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-600 text-white shadow-sm flex items-center justify-center font-black">自</span>
                         <span class="text-base font-black text-slate-800">自動偵測</span>
                     </div>
                     <span id="autoModeCheck" class="text-indigo-600 font-black text-lg">✓</span>
@@ -464,12 +640,12 @@
 
                 <!-- 已學物件清單 -->
                 <div id="profilesList" class="space-y-2"></div>
-                <div id="emptyProfilesMsg" class="py-5 text-center text-sm font-bold text-slate-400">未有已學物件</div>
+                <div id="emptyProfilesMsg" class="py-6 text-center text-sm font-bold text-slate-400">未有已學物件</div>
             </div>
 
-            <div class="p-4 border-t border-slate-100 flex items-center gap-2.5">
-                <button id="exportProfilesBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-black active:scale-95 transition-transform">匯出記憶</button>
-                <button id="importProfilesBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-slate-800 text-white text-sm font-black active:scale-95 transition-transform">匯入記憶</button>
+            <div class="p-4 border-t border-slate-100 bg-slate-50/70 flex items-center gap-2.5">
+                <button id="exportProfilesBtn" type="button" class="flex-1 py-3 rounded-2xl bg-white border border-slate-200 text-slate-700 text-sm font-black shadow-sm active:scale-95 transition-transform">匯出記憶</button>
+                <button id="importProfilesBtn" type="button" class="flex-1 py-3 rounded-2xl bg-slate-900 text-white text-sm font-black shadow-md active:scale-95 transition-transform">匯入記憶</button>
             </div>
         </div>
     </div>
@@ -477,13 +653,13 @@
     <!-- ================================================================
          彈窗 2：儲存新學習物件名稱 (取代 prompt())
          ================================================================ -->
-    <div id="saveProfileModal" class="hidden fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4">
-        <div class="w-full max-w-xs bg-white rounded-3xl p-5 shadow-2xl">
+    <div id="saveProfileModal" class="hidden fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 backdrop-blur-md p-4">
+        <div class="w-full max-w-xs bg-white/96 backdrop-blur-xl rounded-[30px] p-6 shadow-2xl border border-white/80">
             <h3 class="text-lg font-black text-slate-800 mb-3">記低呢類物件</h3>
-            <input id="profileNameInput" type="text" maxlength="16" placeholder="例如：原子筆、積木" class="w-full px-4 py-3 rounded-2xl bg-slate-100 border-2 border-transparent focus:border-indigo-500 focus:bg-white outline-none text-base font-bold text-slate-800 mb-4">
+            <input id="profileNameInput" type="text" maxlength="16" placeholder="例如：原子筆、積木" class="w-full px-4 py-3.5 rounded-2xl bg-slate-100 border-2 border-transparent focus:border-indigo-500 focus:bg-white outline-none text-base font-bold text-slate-800 mb-4 transition-colors">
             <div class="grid grid-cols-2 gap-2.5">
-                <button id="cancelSaveProfileBtn" type="button" class="py-2.5 rounded-2xl bg-slate-100 text-slate-600 font-black active:scale-95">取消</button>
-                <button id="confirmSaveProfileBtn" type="button" class="py-2.5 rounded-2xl bg-emerald-500 text-white font-black active:scale-95">儲存</button>
+                <button id="cancelSaveProfileBtn" type="button" class="py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-black active:scale-95 transition-all">取消</button>
+                <button id="confirmSaveProfileBtn" type="button" class="py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-black shadow-lg shadow-emerald-200 active:scale-95 transition-all">儲存</button>
             </div>
         </div>
     </div>
@@ -703,8 +879,8 @@
         function setModelStatus(level, text, isLearned = false) {
             el.modelStatusText.textContent = text;
             el.modelStatusDot.className = level === 'loading'
-                ? 'w-3 h-3 rounded-full bg-amber-400 animate-pulse'
-                : (level === 'error' ? 'w-3 h-3 rounded-full bg-rose-500' : 'w-3 h-3 rounded-full bg-emerald-500');
+                ? 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse ring-4 ring-amber-400/25 shrink-0'
+                : (level === 'error' ? 'w-2.5 h-2.5 rounded-full bg-rose-500 ring-4 ring-rose-500/20 shrink-0' : 'w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20 shrink-0');
             el.liveBrainIcon.classList.toggle('hidden', !isLearned);
         }
 
@@ -2810,12 +2986,27 @@
             state.liveDisplayMarkers.forEach((pt, idx) => {
                 const bg = BADGE_COLORS[idx % BADGE_COLORS.length];
                 ctx.save();
-                ctx.shadowColor = 'rgba(15, 23, 42, 0.38)';
-                ctx.shadowBlur = 10;
-                ctx.shadowOffsetY = 3;
+                ctx.shadowColor = 'rgba(15, 23, 42, 0.40)';
+                ctx.shadowBlur = 12;
+                ctx.shadowOffsetY = 4;
                 ctx.beginPath();
                 ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
                 ctx.fillStyle = bg;
+                ctx.fill();
+                ctx.restore();
+
+                // 糖果立體高光與底部微陰影 (與影相模式圓標質感一致)
+                ctx.save();
+                const gloss = ctx.createRadialGradient(
+                    pt.x - radius * 0.34, pt.y - radius * 0.42, radius * 0.08,
+                    pt.x, pt.y, radius * 1.05
+                );
+                gloss.addColorStop(0, 'rgba(255, 255, 255, 0.56)');
+                gloss.addColorStop(0.45, 'rgba(255, 255, 255, 0.10)');
+                gloss.addColorStop(1, 'rgba(15, 23, 42, 0.22)');
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+                ctx.fillStyle = gloss;
                 ctx.fill();
                 ctx.restore();
 
@@ -2825,8 +3016,13 @@
                 ctx.strokeStyle = '#ffffff';
                 ctx.stroke();
 
+                ctx.save();
+                ctx.shadowColor = 'rgba(15, 23, 42, 0.36)';
+                ctx.shadowBlur = 3;
+                ctx.shadowOffsetY = 1;
                 ctx.fillStyle = '#ffffff';
                 ctx.fillText(String(idx + 1), pt.x, pt.y + 1);
+                ctx.restore();
             });
         }
 
@@ -3170,8 +3366,8 @@
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = active
-                    ? 'px-3.5 py-1.5 rounded-full bg-white text-indigo-600 text-xs sm:text-sm font-black shadow whitespace-nowrap'
-                    : 'px-3.5 py-1.5 rounded-full bg-white/15 text-white text-xs sm:text-sm font-bold whitespace-nowrap';
+                    ? 'px-4 py-1.5 rounded-full bg-white text-indigo-600 text-xs sm:text-sm font-black shadow-lg ring-2 ring-white/60 whitespace-nowrap transition-all'
+                    : 'px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-bold whitespace-nowrap transition-all';
                 btn.textContent = `${g.name} (${g.items.length})`;
                 btn.addEventListener('click', () => {
                     stopAutoCount();
@@ -3587,8 +3783,8 @@
             el.algoModeBar.querySelectorAll('.algo-opt').forEach(btn => {
                 const active = btn.dataset.algo === state.algoMode;
                 btn.className = active
-                    ? 'algo-opt py-2.5 rounded-xl text-xs sm:text-sm font-black bg-white text-slate-900 shadow-sm transition-all'
-                    : 'algo-opt py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-500 transition-all';
+                    ? 'algo-opt py-2.5 rounded-xl text-xs sm:text-sm font-black bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200/70 transition-all'
+                    : 'algo-opt py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-500 hover:text-slate-700 transition-all';
             });
         }
 
@@ -3660,13 +3856,13 @@
                 const p0 = prof.positives[0] || { r: 99, g: 102, b: 241 };
                 const row = document.createElement('div');
                 row.className = selected
-                    ? 'flex items-center justify-between px-3.5 py-2.5 rounded-2xl border-2 border-violet-500 bg-violet-50'
-                    : 'flex items-center justify-between px-3.5 py-2.5 rounded-2xl border-2 border-slate-200 bg-white';
+                    ? 'flex items-center justify-between px-3.5 py-2.5 rounded-2xl border-2 border-violet-500 bg-violet-50 shadow-sm'
+                    : 'flex items-center justify-between px-3.5 py-2.5 rounded-2xl border-2 border-slate-100 bg-slate-50/70 hover:bg-white transition-colors';
 
                 const pickBtn = document.createElement('button');
                 pickBtn.type = 'button';
                 pickBtn.className = 'flex-1 flex items-center gap-3 text-left';
-                pickBtn.innerHTML = `<span class="w-8 h-8 rounded-full border-2 border-white shadow shrink-0" style="background:rgb(${Math.round(p0.r)},${Math.round(p0.g)},${Math.round(p0.b)})"></span><div><div class="text-sm font-black text-slate-800">${prof.name}</div><div class="text-xs font-bold text-slate-400">${prof.positives.length} 個樣本</div></div>`;
+                pickBtn.innerHTML = `<span class="w-9 h-9 rounded-full border-2 border-white shadow-md shrink-0" style="background:rgb(${Math.round(p0.r)},${Math.round(p0.g)},${Math.round(p0.b)})"></span><div><div class="text-sm font-black text-slate-800">${prof.name}</div><div class="text-xs font-bold text-slate-400">${prof.positives.length} 個樣本</div></div>`;
                 pickBtn.addEventListener('click', () => {
                     state.activeProfileId = prof.id;
                     closeBrainModal();
@@ -3678,7 +3874,7 @@
 
                 const delBtn = document.createElement('button');
                 delBtn.type = 'button';
-                delBtn.className = 'w-8 h-8 rounded-full bg-rose-50 text-rose-500 font-black text-xs active:scale-90 ml-2';
+                delBtn.className = 'w-8 h-8 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-500 font-black text-xs flex items-center justify-center shrink-0 active:scale-90 transition-all ml-2';
                 delBtn.textContent = '✕';
                 delBtn.addEventListener('click', () => {
                     state.learnedProfiles = state.learnedProfiles.filter(x => x.id !== prof.id);
