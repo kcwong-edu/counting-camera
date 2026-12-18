@@ -667,6 +667,8 @@
             pendingCount: 0,
             pendingCountFrames: 0,
             liveProtoCursor: 0,       // 自動模式輪流嘗試已學物件的索引
+            lastLiveLabelCheck: 0,    // 淨色背景模式下低頻借用 COCO 名稱嘅節流時間
+            plainBgActive: false,     // 目前係咪正使用淨色背景精準引擎
 
             // 自學習記憶庫狀態 (越用越醒核心)
             learnedProfiles: [],      // 已學物件特徵陣列
@@ -1035,79 +1037,106 @@
                             objs = detectWithPrototype(el.video, vw, vh, pinnedProfile, { maxDim: 192 });
                             label = pinnedProfile.name;
                             usedLearned = true;
+                            state.plainBgActive = false;
                         } else {
-                            if (state.cocoModel) {
-                                // 提高門檻至 0.45 並要求重複出現 (>= 2)，大幅減少雜物與木紋誤判
-                                const raw = await state.cocoModel.detect(el.video, 30, 0.45);
-                                const result = processDetectionsPipeline(el.video, vw, vh, raw, state.lockedClass, {
-                                    requireRepeating: true,
-                                    allowSingleFallback: state.emptyDetectFrames >= 4,
-                                    minScore: 0.45
-                                });
+                            // 優先偵測淨色背景：自動扣除光暗漸變與軟陰影，即時準確數出各類物件 (支援多色同類、積木、樽蓋、硬幣等)
+                            const plainRes = detectOnPlainBackground(el.video, vw, vh, { maxDim: 224 });
+                            if (plainRes.isPlain) {
+                                state.plainBgActive = true;
+                                state.lockedClass = null;
+                                state.liveCandidateClass = null;
+                                state.liveCandidateFrames = 0;
+                                objs = plainRes.objects;
 
-                                if (result.objects.length > 0) {
-                                    if (!state.lockedClass) {
-                                        // 階段 1：連續 2 幀都確認到同一種重複物件才正式鎖定開始數
-                                        if (state.liveCandidateClass === result.dominantClass) {
-                                            state.liveCandidateFrames++;
-                                        } else {
-                                            state.liveCandidateClass = result.dominantClass;
-                                            state.liveCandidateFrames = 1;
-                                        }
-                                        if (state.liveCandidateFrames >= 2) {
-                                            state.lockedClass = result.dominantClass;
-                                            state.lockedLabel = result.dominantLabel;
+                                // 低頻率借用已載入嘅 COCO-SSD 幫物件命名 (但絕不覆蓋更準嘅淨色數量)
+                                if (state.cocoModel && objs.length > 0 && timestamp - state.lastLiveLabelCheck > 950) {
+                                    state.lastLiveLabelCheck = timestamp;
+                                    try {
+                                        const labelPreds = await state.cocoModel.detect(el.video, 20, 0.48);
+                                        const matched = matchCocoLabelToObjects(labelPreds, vw, vh, objs);
+                                        state.lockedLabel = matched || '';
+                                    } catch (e) {}
+                                } else if (objs.length === 0) {
+                                    state.lockedLabel = '';
+                                }
+
+                                label = state.lockedLabel ? `淨色 · ${state.lockedLabel}` : '淨色背景';
+                            } else {
+                                state.plainBgActive = false;
+
+                                if (state.cocoModel) {
+                                    // 非淨色背景：提高門檻至 0.45 並要求重複出現 (>= 2)，大幅減少雜物與木紋誤判
+                                    const raw = await state.cocoModel.detect(el.video, 30, 0.45);
+                                    const result = processDetectionsPipeline(el.video, vw, vh, raw, state.lockedClass, {
+                                        requireRepeating: true,
+                                        allowSingleFallback: state.emptyDetectFrames >= 4,
+                                        minScore: 0.45
+                                    });
+
+                                    if (result.objects.length > 0) {
+                                        if (!state.lockedClass) {
+                                            // 階段 1：連續 2 幀都確認到同一種重複物件才正式鎖定開始數
+                                            if (state.liveCandidateClass === result.dominantClass) {
+                                                state.liveCandidateFrames++;
+                                            } else {
+                                                state.liveCandidateClass = result.dominantClass;
+                                                state.liveCandidateFrames = 1;
+                                            }
+                                            if (state.liveCandidateFrames >= 2) {
+                                                state.lockedClass = result.dominantClass;
+                                                state.lockedLabel = result.dominantLabel;
+                                                state.emptyDetectFrames = 0;
+                                                objs = result.objects;
+                                                label = result.dominantLabel;
+                                            } else {
+                                                label = `認緊：${result.dominantLabel}`;
+                                            }
+                                        } else if (state.lockedClass === result.dominantClass) {
+                                            // 階段 2：已鎖定目標，穩定只數同類物件
                                             state.emptyDetectFrames = 0;
-                                            objs = result.objects;
-                                            label = result.dominantLabel;
-                                        } else {
-                                            label = `認緊：${result.dominantLabel}`;
-                                        }
-                                    } else if (state.lockedClass === result.dominantClass) {
-                                        // 階段 2：已鎖定目標，穩定只數同類物件
-                                        state.emptyDetectFrames = 0;
-                                        state.liveCandidateClass = null;
-                                        state.liveCandidateFrames = 0;
-                                        objs = result.objects;
-                                        label = result.dominantLabel;
-                                    } else {
-                                        // 已有鎖定目標時，需連續 3 幀確認才切換去另一種重複物件
-                                        if (state.liveCandidateClass === result.dominantClass) {
-                                            state.liveCandidateFrames++;
-                                        } else {
-                                            state.liveCandidateClass = result.dominantClass;
-                                            state.liveCandidateFrames = 1;
-                                        }
-                                        if (state.liveCandidateFrames >= 3) {
-                                            state.lockedClass = result.dominantClass;
-                                            state.lockedLabel = result.dominantLabel;
-                                            state.emptyDetectFrames = 0;
+                                            state.liveCandidateClass = null;
                                             state.liveCandidateFrames = 0;
                                             objs = result.objects;
                                             label = result.dominantLabel;
+                                        } else {
+                                            // 已有鎖定目標時，需連續 3 幀確認才切換去另一種重複物件
+                                            if (state.liveCandidateClass === result.dominantClass) {
+                                                state.liveCandidateFrames++;
+                                            } else {
+                                                state.liveCandidateClass = result.dominantClass;
+                                                state.liveCandidateFrames = 1;
+                                            }
+                                            if (state.liveCandidateFrames >= 3) {
+                                                state.lockedClass = result.dominantClass;
+                                                state.lockedLabel = result.dominantLabel;
+                                                state.emptyDetectFrames = 0;
+                                                state.liveCandidateFrames = 0;
+                                                objs = result.objects;
+                                                label = result.dominantLabel;
+                                            }
+                                        }
+                                    } else {
+                                        state.emptyDetectFrames++;
+                                        state.liveCandidateClass = null;
+                                        state.liveCandidateFrames = 0;
+                                        if (state.emptyDetectFrames >= 6) {
+                                            state.lockedClass = null;
+                                            state.lockedLabel = '';
                                         }
                                     }
-                                } else {
-                                    state.emptyDetectFrames++;
-                                    state.liveCandidateClass = null;
-                                    state.liveCandidateFrames = 0;
-                                    if (state.emptyDetectFrames >= 6) {
-                                        state.lockedClass = null;
-                                        state.lockedLabel = '';
-                                    }
                                 }
-                            }
 
-                            // 僅在未鎖定預設類別時，才嘗試記憶庫已學過的重複物件 (>= 2 件)
-                            if (!state.lockedClass && objs.length === 0 && state.learnedProfiles.length > 0) {
-                                const candidateProfile = state.learnedProfiles[state.liveProtoCursor % state.learnedProfiles.length];
-                                const protoObjs = detectWithPrototype(el.video, vw, vh, candidateProfile, { maxDim: 184 });
-                                if (protoObjs.length >= 2) {
-                                    objs = protoObjs;
-                                    label = candidateProfile.name;
-                                    usedLearned = true;
-                                } else {
-                                    state.liveProtoCursor = (state.liveProtoCursor + 1) % state.learnedProfiles.length;
+                                // 僅在未鎖定預設類別時，才嘗試記憶庫已學過的重複物件 (>= 2 件)
+                                if (!state.lockedClass && objs.length === 0 && state.learnedProfiles.length > 0) {
+                                    const candidateProfile = state.learnedProfiles[state.liveProtoCursor % state.learnedProfiles.length];
+                                    const protoObjs = detectWithPrototype(el.video, vw, vh, candidateProfile, { maxDim: 184 });
+                                    if (protoObjs.length >= 2) {
+                                        objs = protoObjs;
+                                        label = candidateProfile.name;
+                                        usedLearned = true;
+                                    } else {
+                                        state.liveProtoCursor = (state.liveProtoCursor + 1) % state.learnedProfiles.length;
+                                    }
                                 }
                             }
                         }
@@ -1115,7 +1144,7 @@
                         state.smoothedBoxes = objs;
                         const statusLabel = pinnedProfile
                             ? pinnedProfile.name
-                            : (objs.length > 0 ? (label || '即時辨識') : (label || '搵緊重複物件'));
+                            : (state.plainBgActive ? label : (objs.length > 0 ? (label || '即時辨識') : (label || '搵緊重複物件')));
                         setModelStatus('ready', statusLabel, usedLearned || !!pinnedProfile);
 
                         // 雙向防閃爍：無論數字上升定下降，都要連續 2 幀穩定先更新大數字
@@ -2498,6 +2527,843 @@
         }
 
         /* =====================================================================
+         * 5B-2. 淨色背景專用精準數數引擎 (光暗平面擬合 + 軟陰影排除 + 鞍點/色界分離 + 多色同類支援)
+         * ===================================================================== */
+        function solveLinear3x3(A, b) {
+            const det3 = (m) =>
+                m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
+                m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+            const base = det3(A);
+            if (!Number.isFinite(base) || Math.abs(base) < 1e-8) return null;
+            const rep = (col) => A.map((row, r) => row.map((v, c) => (c === col ? b[r] : v)));
+            return [
+                det3(rep(0)) / base,
+                det3(rep(1)) / base,
+                det3(rep(2)) / base
+            ];
+        }
+
+        function evalBgPlane(plane, u, v) {
+            return {
+                r: clamp(plane.r[0] + plane.r[1] * u + plane.r[2] * v, 0, 255),
+                g: clamp(plane.g[0] + plane.g[1] * u + plane.g[2] * v, 0, 255),
+                b: clamp(plane.b[0] + plane.b[1] * u + plane.b[2] * v, 0, 255)
+            };
+        }
+
+        function getHorprasertMetrics(r, g, b, br, bg, bb) {
+            const bgNorm2 = br * br + bg * bg + bb * bb + 1e-3;
+            const dot = r * br + g * bg + b * bb;
+            const alpha = dot / bgNorm2;
+            const chromaDist = Math.hypot(r - alpha * br, g - alpha * bg, b - alpha * bb);
+            const rawDist = colorDist(r, g, b, br, bg, bb);
+            return { alpha, chromaDist, rawDist };
+        }
+
+        function computeMedian(arr) {
+            if (!arr || arr.length === 0) return 0;
+            const s = Array.from(arr).sort((a, b) => a - b);
+            return s[Math.floor(s.length / 2)];
+        }
+
+        // 以 IRLS 穩健擬合三通道線性背景平面，一次過消除窗邊光、檯燈斜照同角落暗暈
+        function fitPlainBackgroundModel(cache) {
+            const { data, w, h, luma, grad } = cache;
+            const step = Math.max(3, Math.floor(Math.min(w, h) / 30));
+            const invW = 1 / Math.max(1, w - 1);
+            const invH = 1 / Math.max(1, h - 1);
+
+            const samples = [];
+            const bins = new Map();
+            let totalWeight = 0;
+
+            for (let y = 1; y < h - 1; y += step) {
+                for (let x = 1; x < w - 1; x += step) {
+                    const idx = y * w + x;
+                    const p = idx * 4;
+                    const r = data[p], g = data[p + 1], b = data[p + 2];
+                    const isBorder = x < w * 0.1 || x > w * 0.9 || y < h * 0.1 || y > h * 0.9;
+                    const wt = isBorder ? 2.2 : 1.0;
+                    const u = x * invW - 0.5;
+                    const v = y * invH - 0.5;
+                    samples.push({ x, y, u, v, r, g, b, luma: luma[idx], grad: grad[idx], isBorder, wt });
+                    totalWeight += wt;
+
+                    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+                    const prev = bins.get(key);
+                    if (prev) {
+                        prev.wt += wt; prev.r += r * wt; prev.g += g * wt; prev.b += b * wt;
+                    } else {
+                        bins.set(key, { wt, r: r * wt, g: g * wt, b: b * wt });
+                    }
+                }
+            }
+
+            if (samples.length < 40 || bins.size === 0) return { isPlain: false };
+
+            // 合併相近直方圖格仔找出主背景色 (防止平滑漸變背景被切成兩半)
+            const topBins = Array.from(bins.values()).sort((a, b) => b.wt - a.wt);
+            const seedBin = topBins[0];
+            const sr = seedBin.r / seedBin.wt;
+            const sg = seedBin.g / seedBin.wt;
+            const sb = seedBin.b / seedBin.wt;
+            const seedLuma = 0.299 * sr + 0.587 * sg + 0.114 * sb;
+
+            // 以亮度容許度較寬但色度接近嘅條件收集背景候選點
+            let inliers = samples.filter(s => {
+                if (s.grad > 0.20) return false;
+                if (seedLuma < 45) return colorDist(s.r, s.g, s.b, sr, sg, sb) < 52;
+                const hm = getHorprasertMetrics(s.r, s.g, s.b, sr, sg, sb);
+                return hm.chromaDist < 34 && hm.alpha >= 0.45 && hm.alpha <= 1.55;
+            });
+
+            if (inliers.length < Math.max(24, samples.length * 0.28)) {
+                return { isPlain: false };
+            }
+
+            // 3 輪 IRLS 求解線性平面 c(u, v) = a0 + a1*u + a2*v
+            let plane = { r: [sr, 0, 0], g: [sg, 0, 0], b: [sb, 0, 0] };
+            for (let iter = 0; iter < 3; iter++) {
+                let s1 = 1e-4, su = 0, sv = 0, suu = 1e-4, suv = 0, svv = 1e-4;
+                let sr1 = 0, sru = 0, srv = 0;
+                let sg1 = 0, sgu = 0, sgv = 0;
+                let sb1 = 0, sbu = 0, sbv = 0;
+
+                for (const s of inliers) {
+                    const ww = s.wt;
+                    s1 += ww; su += ww * s.u; sv += ww * s.v;
+                    suu += ww * s.u * s.u; suv += ww * s.u * s.v; svv += ww * s.v * s.v;
+                    sr1 += ww * s.r; sru += ww * s.r * s.u; srv += ww * s.r * s.v;
+                    sg1 += ww * s.g; sgu += ww * s.g * s.u; sgv += ww * s.g * s.v;
+                    sb1 += ww * s.b; sbu += ww * s.b * s.u; sbv += ww * s.b * s.v;
+                }
+
+                const A = [[s1, su, sv], [su, suu, suv], [sv, suv, svv]];
+                const pr = solveLinear3x3(A, [sr1, sru, srv]);
+                const pg = solveLinear3x3(A, [sg1, sgu, sgv]);
+                const pb = solveLinear3x3(A, [sb1, sbu, sbv]);
+                if (!pr || !pg || !pb) break;
+
+                // 防止物件面積大時平面過度傾斜
+                if (Math.hypot(pr[1], pr[2]) > 220 || Math.hypot(pg[1], pg[2]) > 220 || Math.hypot(pb[1], pb[2]) > 220) {
+                    break;
+                }
+                plane = { r: pr, g: pg, b: pb };
+
+                const resids = samples.map(s => {
+                    const bg = evalBgPlane(plane, s.u, s.v);
+                    return colorDist(s.r, s.g, s.b, bg.r, bg.g, bg.b);
+                });
+                const medR = computeMedian(resids.filter((_, i) => samples[i].grad < 0.16));
+                const cut = clamp(Math.max(24, medR * 2.9), 24, 48);
+                const nextInliers = samples.filter((s, i) => resids[i] <= cut && s.grad < 0.18);
+                if (nextInliers.length >= Math.max(20, samples.length * 0.28)) {
+                    inliers = nextInliers;
+                }
+            }
+
+            // 評估背景係咪真係夠「淨色 / 低紋理」
+            const bgRawDists = [];
+            const bgChromaDists = [];
+            const bgGrads = [];
+            let inlierCount = 0;
+            let borderTotal = 0;
+            let borderInliers = 0;
+
+            for (const s of samples) {
+                const bg = evalBgPlane(plane, s.u, s.v);
+                const hm = getHorprasertMetrics(s.r, s.g, s.b, bg.r, bg.g, bg.b);
+                const isBg = hm.rawDist <= 42 && s.grad < 0.18;
+                if (isBg) {
+                    inlierCount++;
+                    bgRawDists.push(hm.rawDist);
+                    bgChromaDists.push(hm.chromaDist);
+                    bgGrads.push(s.grad);
+                }
+                if (s.isBorder) {
+                    borderTotal++;
+                    if (hm.rawDist <= 46 && s.grad < 0.20) borderInliers++;
+                }
+            }
+
+            const inlierRatio = inlierCount / samples.length;
+            const borderRatio = borderTotal > 0 ? borderInliers / borderTotal : inlierRatio;
+            const rawNoise = computeMedian(bgRawDists);
+            const chromaNoise = computeMedian(bgChromaDists);
+            const bgMedianGrad = computeMedian(bgGrads);
+
+            const isPlain =
+                inlierRatio >= 0.44 &&
+                (borderRatio >= 0.56 || inlierRatio >= 0.62) &&
+                rawNoise <= 17 &&
+                bgMedianGrad <= 0.11;
+
+            if (!isPlain) return { isPlain: false };
+
+            const avgBgLuma = 0.299 * plane.r[0] + 0.587 * plane.g[0] + 0.114 * plane.b[0];
+            return {
+                isPlain: true,
+                plane,
+                avgBgLuma,
+                tChroma: clamp(chromaNoise * 4.2 + 11.5, 16, 38),
+                tRaw: clamp(rawNoise * 4.4 + 17, 24, 58)
+            };
+        }
+
+        // 只填補細小內部反光孔洞 (例如蘋果白反光、骰子白點、硬幣刻字)，保留緊貼三粒圓物件中間嘅真實空隙
+        function fillSmallHoles(mask, w, h, maxHoleArea) {
+            const total = w * h;
+            const seen = new Uint8Array(total);
+            const queue = new Int32Array(total);
+
+            // 1. 先標記所有連通到畫面四邊嘅真正外部背景
+            let head = 0, tail = 0;
+            const push = (idx) => {
+                if (!mask[idx] && !seen[idx]) {
+                    seen[idx] = 1;
+                    queue[tail++] = idx;
+                }
+            };
+            for (let x = 0; x < w; x++) {
+                push(x);
+                push((h - 1) * w + x);
+            }
+            for (let y = 1; y < h - 1; y++) {
+                push(y * w);
+                push(y * w + (w - 1));
+            }
+            while (head < tail) {
+                const cur = queue[head++];
+                const x = cur % w, y = (cur - x) / w;
+                if (x > 0) push(cur - 1);
+                if (x < w - 1) push(cur + 1);
+                if (y > 0) push(cur - w);
+                if (y < h - 1) push(cur + w);
+            }
+
+            // 2. 掃描未被外部觸及嘅內部孔洞，細洞直接補實
+            for (let i = 0; i < total; i++) {
+                if (mask[i] || seen[i]) continue;
+                head = 0; tail = 0;
+                seen[i] = 1;
+                queue[tail++] = i;
+                while (head < tail) {
+                    const cur = queue[head++];
+                    const x = cur % w, y = (cur - x) / w;
+                    if (x > 0 && !mask[cur - 1] && !seen[cur - 1]) { seen[cur - 1] = 1; queue[tail++] = cur - 1; }
+                    if (x < w - 1 && !mask[cur + 1] && !seen[cur + 1]) { seen[cur + 1] = 1; queue[tail++] = cur + 1; }
+                    if (y > 0 && !mask[cur - w] && !seen[cur - w]) { seen[cur - w] = 1; queue[tail++] = cur - w; }
+                    if (y < h - 1 && !mask[cur + w] && !seen[cur + w]) { seen[cur + w] = 1; queue[tail++] = cur + w; }
+                }
+                if (tail <= maxHoleArea) {
+                    for (let k = 0; k < tail; k++) mask[queue[k]] = 1;
+                }
+            }
+        }
+
+        // 淨色背景主偵測入口：無論係積木、樽蓋、硬幣、文具定水果，單色定多色都可以準確分離並數出
+        function detectOnPlainBackground(sourceEl, srcW, srcH, options = {}) {
+            if (!sourceEl || !srcW || !srcH) return { isPlain: false, objects: [], targetCategory: '' };
+
+            const maxDim = options.maxDim || 320;
+            const cache = buildImageDataCache(sourceEl, srcW, srcH, maxDim);
+            const { data, w, h, luma, grad } = cache;
+            const total = w * h;
+
+            const bgModel = fitPlainBackgroundModel(cache);
+            if (!bgModel.isPlain) return { isPlain: false, objects: [], targetCategory: '' };
+
+            const { plane, avgBgLuma, tChroma, tRaw } = bgModel;
+            const isDarkBg = avgBgLuma < 48;
+            const invW = 1 / Math.max(1, w - 1);
+            const invH = 1 / Math.max(1, h - 1);
+
+            // 步驟 1：建立前景遮罩並精準抑制桌面軟陰影
+            const rawMask = new Uint8Array(total);
+            for (let y = 0; y < h; y++) {
+                const v = y * invH - 0.5;
+                const rowOff = y * w;
+                for (let x = 0; x < w; x++) {
+                    const idx = rowOff + x;
+                    const p = idx * 4;
+                    const r = data[p], g = data[p + 1], b = data[p + 2];
+                    const u = x * invW - 0.5;
+                    const br = clamp(plane.r[0] + plane.r[1] * u + plane.r[2] * v, 0, 255);
+                    const bg = clamp(plane.g[0] + plane.g[1] * u + plane.g[2] * v, 0, 255);
+                    const bb = clamp(plane.b[0] + plane.b[1] * u + plane.b[2] * v, 0, 255);
+
+                    if (isDarkBg) {
+                        if (colorDist(r, g, b, br, bg, bb) > tRaw) rawMask[idx] = 1;
+                    } else {
+                        const hm = getHorprasertMetrics(r, g, b, br, bg, bb);
+                        const isColorObj = hm.chromaDist > tChroma;
+                        const isDarkObj = hm.alpha < 0.44;
+                        const isBrightObj = hm.alpha > 1.15 && hm.rawDist > tRaw * 0.85;
+                        const isRimEdge = grad[idx] > 0.22 && hm.rawDist > tRaw * 0.58;
+                        const isStrongContrast = hm.rawDist > tRaw * 1.15 && (hm.alpha < 0.50 || hm.alpha > 1.10 || hm.chromaDist > tChroma * 0.72);
+                        if (isColorObj || isDarkObj || isBrightObj || isRimEdge || isStrongContrast) {
+                            rawMask[idx] = 1;
+                        }
+                    }
+                }
+            }
+
+            // 步驟 2：快速去除孤立雜點，再用安全孔洞填補修正反光點同表面文字
+            const mask = new Uint8Array(total);
+            for (let y = 1; y < h - 1; y++) {
+                const rowOff = y * w;
+                for (let x = 1; x < w - 1; x++) {
+                    const i = rowOff + x;
+                    let cnt = 0;
+                    if (rawMask[i - 1]) cnt++; if (rawMask[i + 1]) cnt++;
+                    if (rawMask[i - w]) cnt++; if (rawMask[i + w]) cnt++;
+                    if (rawMask[i - w - 1]) cnt++; if (rawMask[i - w + 1]) cnt++;
+                    if (rawMask[i + w - 1]) cnt++; if (rawMask[i + w + 1]) cnt++;
+                    if (rawMask[i] ? cnt >= 3 : cnt >= 6) mask[i] = 1;
+                }
+            }
+            fillSmallHoles(mask, w, h, Math.max(18, Math.floor(total * 0.0085)));
+
+            // 步驟 3：連通區域標記，過濾塵埃雜點與連邊嘅手臂／桌面邊緣
+            const blobMap = new Int32Array(total);
+            const queue = new Int32Array(total);
+            const blobs = [];
+            const minBlobArea = Math.max(26, Math.floor(total * 0.0010));
+            const maxBlobArea = Math.floor(total * 0.42);
+            let nextId = 1;
+
+            for (let i = 0; i < total; i++) {
+                if (!mask[i] || blobMap[i] !== 0) continue;
+                const id = nextId++;
+                let head = 0, tail = 0;
+                blobMap[i] = id;
+                queue[tail++] = i;
+                let sr = 0, sg = 0, sb = 0, sx = 0, sy = 0;
+                let minX = w, maxX = 0, minY = h, maxY = 0;
+                let touchL = false, touchR = false, touchT = false, touchB = false;
+
+                while (head < tail) {
+                    const cur = queue[head++];
+                    const x = cur % w, y = (cur - x) / w;
+                    const p = cur * 4;
+                    sr += data[p]; sg += data[p + 1]; sb += data[p + 2];
+                    sx += x; sy += y;
+                    if (x < minX) minX = x; if (x > maxX) maxX = x;
+                    if (y < minY) minY = y; if (y > maxY) maxY = y;
+                    if (x <= 1) touchL = true;
+                    if (x >= w - 2) touchR = true;
+                    if (y <= 1) touchT = true;
+                    if (y >= h - 2) touchB = true;
+
+                    if (x > 0 && mask[cur - 1] && blobMap[cur - 1] === 0) { blobMap[cur - 1] = id; queue[tail++] = cur - 1; }
+                    if (x < w - 1 && mask[cur + 1] && blobMap[cur + 1] === 0) { blobMap[cur + 1] = id; queue[tail++] = cur + 1; }
+                    if (y > 0 && mask[cur - w] && blobMap[cur - w] === 0) { blobMap[cur - w] = id; queue[tail++] = cur - w; }
+                    if (y < h - 1 && mask[cur + w] && blobMap[cur + w] === 0) { blobMap[cur + w] = id; queue[tail++] = cur + w; }
+                }
+
+                const area = tail;
+                const bw = maxX - minX + 1;
+                const bh = maxY - minY + 1;
+                const edgesTouched = (touchL ? 1 : 0) + (touchR ? 1 : 0) + (touchT ? 1 : 0) + (touchB ? 1 : 0);
+                const isGiantEdgeJunk =
+                    area > maxBlobArea ||
+                    (edgesTouched >= 2 && (bw > w * 0.72 || bh > h * 0.72)) ||
+                    (edgesTouched >= 1 && area > total * 0.24);
+
+                if (area < minBlobArea || isGiantEdgeJunk) {
+                    // 從 mask 抹走雜質，避免影響後續距離變換
+                    for (let k = 0; k < tail; k++) mask[queue[k]] = 0;
+                    continue;
+                }
+
+                blobs.push({
+                    id, area,
+                    minX, maxX, minY, maxY,
+                    bw, bh,
+                    cx: sx / area,
+                    cy: sy / area,
+                    r: sr / area,
+                    g: sg / area,
+                    b: sb / area
+                });
+            }
+
+            if (blobs.length === 0) {
+                return { isPlain: true, objects: [], targetCategory: '' };
+            }
+
+            // 步驟 4：對完整前景遮罩計算 2-Pass Chamfer 距離變換並平滑
+            const dist = new Int32Array(total);
+            for (let i = 0; i < total; i++) dist[i] = mask[i] ? 10000 : 0;
+            for (let y = 1; y < h - 1; y++) {
+                const row = y * w;
+                for (let x = 1; x < w - 1; x++) {
+                    const i = row + x;
+                    if (!dist[i]) continue;
+                    let d = dist[i];
+                    if (dist[i - 1] + 3 < d) d = dist[i - 1] + 3;
+                    if (dist[i - w] + 3 < d) d = dist[i - w] + 3;
+                    if (dist[i - w - 1] + 4 < d) d = dist[i - w - 1] + 4;
+                    if (dist[i - w + 1] + 4 < d) d = dist[i - w + 1] + 4;
+                    dist[i] = d;
+                }
+            }
+            for (let y = h - 2; y >= 1; y--) {
+                const row = y * w;
+                for (let x = w - 2; x >= 1; x--) {
+                    const i = row + x;
+                    if (!dist[i]) continue;
+                    let d = dist[i];
+                    if (dist[i + 1] + 3 < d) d = dist[i + 1] + 3;
+                    if (dist[i + w] + 3 < d) d = dist[i + w] + 3;
+                    if (dist[i + w + 1] + 4 < d) d = dist[i + w + 1] + 4;
+                    if (dist[i + w - 1] + 4 < d) d = dist[i + w - 1] + 4;
+                    dist[i] = d;
+                }
+            }
+            const smoothD = new Float32Array(total);
+            for (let y = 1; y < h - 1; y++) {
+                const row = y * w;
+                for (let x = 1; x < w - 1; x++) {
+                    const i = row + x;
+                    if (!mask[i]) continue;
+                    smoothD[i] = (
+                        dist[i] * 4 + (dist[i - 1] + dist[i + 1] + dist[i - w] + dist[i + w]) * 2 +
+                        dist[i - w - 1] + dist[i - w + 1] + dist[i + w - 1] + dist[i + w + 1]
+                    ) / 48; // 除以 16*3 還原為近似像素半徑
+                }
+            }
+
+            // 先由所有緊湊獨立團塊估算單件面積參考 (協助分離完全貼實嘅方形積木)
+            const compactIsolated = blobs.filter(b => {
+                const aspect = Math.max(b.bw, b.bh) / Math.max(1, Math.min(b.bw, b.bh));
+                const fill = b.area / Math.max(1, b.bw * b.bh);
+                return aspect <= 1.38 && fill >= 0.56;
+            });
+            let refCompactArea = 0;
+            if (compactIsolated.length >= 2) {
+                const sAreas = compactIsolated.map(b => b.area).sort((a, b) => a - b);
+                refCompactArea = sAreas[Math.floor(sAreas.length * 0.35)];
+            }
+
+            // 步驟 5：逐個團塊分離 — 結合「鞍點束腰檢查」＋「色界/暗縫切分」＋「保守比例保險」
+            const rawObjects = [];
+            for (const blob of blobs) {
+                // 忽略極幼雜線/髮絲 (最大厚度細過 2.2 像素)
+                let blobMaxD = 0;
+                for (let y = blob.minY; y <= blob.maxY; y++) {
+                    const row = y * w;
+                    for (let x = blob.minX; x <= blob.maxX; x++) {
+                        const i = row + x;
+                        if (blobMap[i] === blob.id && smoothD[i] > blobMaxD) blobMaxD = smoothD[i];
+                    }
+                }
+                if (blobMaxD < 2.2) continue;
+
+                // 先嘗試「色界／暗縫」遞迴切分 (針對緊貼嘅紅藍積木、或有陰影縫嘅並排方塊)
+                const flatPieces = splitFlatTouchingBlob(
+                    cache, blobMap, blob.id,
+                    blob.minX, blob.minY, blob.maxX, blob.maxY,
+                    blob.area, refCompactArea, 0
+                );
+
+                if (flatPieces.length >= 2) {
+                    for (const fp of flatPieces) {
+                        rawObjects.push(fp);
+                    }
+                    continue;
+                }
+
+                // 再跑距離變換局部尋峰 + 鞍點束腰檢查 (精準分開緊貼嘅圓形蘋果、樽蓋、硬幣、波子)
+                const dtPeaks = extractBlobPeaksWithSaddle(blob, blobMap, smoothD, cache, blobMaxD);
+                if (dtPeaks.length >= 2) {
+                    const estArea = blob.area / dtPeaks.length;
+                    for (const pk of dtPeaks) {
+                        rawObjects.push({
+                            cx: pk.x,
+                            cy: pk.y,
+                            r: Math.max(pk.d, Math.sqrt(estArea / Math.PI) * 0.72),
+                            area: estArea,
+                            aspect: 1.0,
+                            bw: pk.d * 2,
+                            bh: pk.d * 2
+                        });
+                    }
+                    continue;
+                }
+
+                // 若單一團塊比例完全似 N 件緊湊同大細物件貼埋一齊 (無色差亦無束腰)，作保守均分保險
+                const aspect = Math.max(blob.bw, blob.bh) / Math.max(1, Math.min(blob.bw, blob.bh));
+                const fill = blob.area / Math.max(1, blob.bw * blob.bh);
+                if (
+                    compactIsolated.length >= 2 &&
+                    refCompactArea > 0 &&
+                    fill >= 0.62 &&
+                    aspect >= 1.72 &&
+                    blob.area >= refCompactArea * 1.76 &&
+                    blob.area <= refCompactArea * 5.6
+                ) {
+                    const nParts = clamp(Math.round(blob.area / refCompactArea), 2, 5);
+                    if (Math.abs(aspect - nParts) <= 0.62) {
+                        const isHoriz = blob.bw >= blob.bh;
+                        const estArea = blob.area / nParts;
+                        const estR = Math.sqrt(estArea / Math.PI);
+                        for (let k = 0; k < nParts; k++) {
+                            const frac = (k + 0.5) / nParts;
+                            rawObjects.push({
+                                cx: isHoriz ? blob.minX + blob.bw * frac : blob.cx,
+                                cy: isHoriz ? blob.cy : blob.minY + blob.bh * frac,
+                                r: estR,
+                                area: estArea,
+                                aspect: 1.0,
+                                bw: isHoriz ? blob.bw / nParts : blob.bw,
+                                bh: isHoriz ? blob.bh : blob.bh / nParts
+                            });
+                        }
+                        continue;
+                    }
+                }
+
+                // 正常獨立單件 (包含單一長方積木、鉛筆、蘋果等)
+                rawObjects.push({
+                    cx: blob.cx,
+                    cy: blob.cy,
+                    r: Math.max(blobMaxD, Math.sqrt(blob.area / Math.PI) * 0.6),
+                    area: blob.area,
+                    aspect,
+                    bw: blob.bw,
+                    bh: blob.bh
+                });
+            }
+
+            if (rawObjects.length === 0) {
+                return { isPlain: true, objects: [], targetCategory: '' };
+            }
+
+            // 步驟 6：按「大細＋形狀」聚類保留同類物件 (支援紅藍綠多色同類物件，剔除無關大細雜物)
+            const selected = clusterPlainObjects(rawObjects, w, h);
+            const normalized = selected.map(o => makeObjectRecord({
+                cx: (o.cx / w) * 1000,
+                cy: (o.cy / h) * 1000,
+                w: clamp((o.bw / w) * 1000, 28, 300),
+                h: clamp((o.bh / h) * 1000, 28, 300),
+                score: 0.9,
+                name: '物件'
+            }));
+
+            // 溫和去重避免同一件中心重複標記，但保留緊貼鄰居
+            const deduped = [];
+            for (const item of normalized) {
+                const isDup = deduped.some(k => {
+                    const distCenter = Math.hypot(k.cx - item.cx, k.cy - item.cy);
+                    const minSpan = Math.min(Math.min(k.w, k.h), Math.min(item.w, item.h));
+                    return distCenter < minSpan * 0.48;
+                });
+                if (!isDup) deduped.push(item);
+            }
+
+            return {
+                isPlain: true,
+                objects: sortObjectsReadingOrder(deduped),
+                targetCategory: deduped.length > 0 ? '物件' : ''
+            };
+        }
+
+        // 利用距離變換局部峰值 + 鞍點束腰測試 (以及內部暗縫檢查) 分開緊貼物件，同時防止單一長方積木誤切
+        function extractBlobPeaksWithSaddle(blob, blobMap, smoothD, cache, blobMaxD) {
+            const { w, h, data, luma, grad } = cache;
+            const minPeak = Math.max(2.8, blobMaxD * 0.42);
+            const win = clamp(Math.round(blobMaxD * 0.36), 2, 9);
+            const cands = [];
+
+            for (let y = Math.max(win, blob.minY); y <= Math.min(h - 1 - win, blob.maxY); y++) {
+                const row = y * w;
+                for (let x = Math.max(win, blob.minX); x <= Math.min(w - 1 - win, blob.maxX); x++) {
+                    const i = row + x;
+                    if (blobMap[i] !== blob.id) continue;
+                    const v = smoothD[i];
+                    if (v < minPeak) continue;
+
+                    let isMax = true;
+                    for (let dy = -win; dy <= win && isMax; dy++) {
+                        for (let dx = -win; dx <= win; dx++) {
+                            if (dx === 0 && dy === 0) continue;
+                            const ni = (y + dy) * w + (x + dx);
+                            if (blobMap[ni] === blob.id) {
+                                const nv = smoothD[ni];
+                                if (nv > v || (nv === v && ni < i)) {
+                                    isMax = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (isMax) cands.push({ x, y, d: v });
+                }
+            }
+
+            if (cands.length <= 1) return cands;
+
+            cands.sort((a, b) => b.d - a.d);
+            const kept = [];
+            for (const c of cands) {
+                let merged = false;
+                for (const k of kept) {
+                    const distBetween = Math.hypot(c.x - k.x, c.y - k.y);
+                    const minD = Math.min(c.d, k.d);
+                    if (distBetween < minD * 0.92) {
+                        merged = true;
+                        break;
+                    }
+
+                    // 沿兩峰直線取樣檢查有冇「束腰凹槽」或「暗縫／色界」
+                    const steps = Math.max(8, Math.round(distBetween));
+                    let minLineD = Infinity;
+                    let minLuma = Infinity;
+                    let maxGrad = 0;
+                    for (let s = 1; s < steps; s++) {
+                        const f = s / steps;
+                        const sx = Math.round(k.x + (c.x - k.x) * f);
+                        const sy = Math.round(k.y + (c.y - k.y) * f);
+                        const si = sy * w + sx;
+                        if (blobMap[si] !== blob.id) {
+                            minLineD = 0;
+                            break;
+                        }
+                        if (smoothD[si] < minLineD) minLineD = smoothD[si];
+                        if (luma[si] < minLuma) minLuma = luma[si];
+                        if (grad[si] > maxGrad) maxGrad = grad[si];
+                    }
+
+                    const pk1 = (k.y * w + k.x) * 4;
+                    const pk2 = (c.y * w + c.x) * 4;
+                    const peakColorGap = colorDist(data[pk1], data[pk1 + 1], data[pk1 + 2], data[pk2], data[pk2 + 1], data[pk2 + 2]);
+                    const avgPeakLuma = 0.5 * (luma[k.y * w + k.x] + luma[c.y * w + c.x]);
+
+                    const hasWaistPinch = minLineD < minD * 0.84;
+                    const hasColorBoundary = distBetween >= minD * 1.18 && peakColorGap > 58 && maxGrad > 0.24;
+                    const hasDarkSeam = distBetween >= minD * 1.18 && (avgPeakLuma - minLuma) > 22 && maxGrad > 0.22;
+
+                    if (!hasWaistPinch && !hasColorBoundary && !hasDarkSeam) {
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged) kept.push(c);
+                if (kept.length >= 24) break;
+            }
+            return kept;
+        }
+
+        // 針對完全貼實無束腰嘅異色方塊或帶暗縫積木群進行遞迴軸向切分
+        function splitFlatTouchingBlob(cache, blobMap, blobId, x0, y0, x1, y1, totalArea, refArea, depth) {
+            const bw = x1 - x0 + 1;
+            const bh = y1 - y0 + 1;
+            const aspect = Math.max(bw, bh) / Math.max(1, Math.min(bw, bh));
+            const tooSmall = bw < 14 && bh < 14;
+            const worthy = aspect >= 1.50 || (refArea > 0 && totalArea >= refArea * 1.72);
+            if (depth >= 3 || tooSmall || !worthy) {
+                return [{
+                    cx: (x0 + x1) * 0.5,
+                    cy: (y0 + y1) * 0.5,
+                    r: Math.max(3, Math.min(bw, bh) * 0.5),
+                    area: totalArea,
+                    aspect,
+                    bw, bh
+                }];
+            }
+
+            // 同時嘗試 X 同 Y 切縫，揀訊號最強嘅一次切開
+            const splitX = findPlainSeamSplit(cache, blobMap, blobId, x0, y0, x1, y1, 'x');
+            const splitY = findPlainSeamSplit(cache, blobMap, blobId, x0, y0, x1, y1, 'y');
+            let best = null;
+            if (splitX && (!splitY || splitX.strength >= splitY.strength)) best = splitX;
+            else if (splitY) best = splitY;
+
+            if (!best) {
+                return [{
+                    cx: (x0 + x1) * 0.5,
+                    cy: (y0 + y1) * 0.5,
+                    r: Math.max(3, Math.min(bw, bh) * 0.5),
+                    area: totalArea,
+                    aspect,
+                    bw, bh
+                }];
+            }
+
+            // 計算左右兩半實際屬於該團塊嘅像素數同質心
+            const { w } = cache;
+            let a1 = 0, a2 = 0, sx1 = 0, sy1 = 0, sx2 = 0, sy2 = 0;
+            for (let y = y0; y <= y1; y++) {
+                const row = y * w;
+                for (let x = x0; x <= x1; x++) {
+                    if (blobMap[row + x] !== blobId) continue;
+                    const first = best.axis === 'x' ? x < best.pos : y < best.pos;
+                    if (first) { a1++; sx1 += x; sy1 += y; }
+                    else { a2++; sx2 += x; sy2 += y; }
+                }
+            }
+            if (a1 < 22 || a2 < 22) {
+                return [{
+                    cx: (x0 + x1) * 0.5,
+                    cy: (y0 + y1) * 0.5,
+                    r: Math.max(3, Math.min(bw, bh) * 0.5),
+                    area: totalArea,
+                    aspect,
+                    bw, bh
+                }];
+            }
+
+            const p1 = best.axis === 'x'
+                ? splitFlatTouchingBlob(cache, blobMap, blobId, x0, y0, best.pos - 1, y1, a1, refArea, depth + 1)
+                : splitFlatTouchingBlob(cache, blobMap, blobId, x0, y0, x1, best.pos - 1, a1, refArea, depth + 1);
+            const p2 = best.axis === 'x'
+                ? splitFlatTouchingBlob(cache, blobMap, blobId, best.pos, y0, x1, y1, a2, refArea, depth + 1)
+                : splitFlatTouchingBlob(cache, blobMap, blobId, x0, best.pos, x1, y1, a2, refArea, depth + 1);
+            return [...p1, ...p2];
+        }
+
+        function findPlainSeamSplit(cache, blobMap, blobId, x0, y0, x1, y1, axis) {
+            const { data, w, luma, grad } = cache;
+            const len = axis === 'x' ? (x1 - x0 + 1) : (y1 - y0 + 1);
+            if (len < 16) return null;
+
+            const meanR = new Float32Array(len);
+            const meanG = new Float32Array(len);
+            const meanB = new Float32Array(len);
+            const meanL = new Float32Array(len);
+            const meanGMag = new Float32Array(len);
+            const counts = new Int32Array(len);
+
+            for (let i = 0; i < len; i++) {
+                let sr = 0, sg = 0, sb = 0, sl = 0, sgm = 0, cnt = 0;
+                if (axis === 'x') {
+                    const x = x0 + i;
+                    for (let y = y0; y <= y1; y++) {
+                        const idx = y * w + x;
+                        if (blobMap[idx] !== blobId) continue;
+                        const p = idx * 4;
+                        sr += data[p]; sg += data[p + 1]; sb += data[p + 2];
+                        sl += luma[idx]; sgm += grad[idx]; cnt++;
+                    }
+                } else {
+                    const y = y0 + i;
+                    const row = y * w;
+                    for (let x = x0; x <= x1; x++) {
+                        const idx = row + x;
+                        if (blobMap[idx] !== blobId) continue;
+                        const p = idx * 4;
+                        sr += data[p]; sg += data[p + 1]; sb += data[p + 2];
+                        sl += luma[idx]; sgm += grad[idx]; cnt++;
+                    }
+                }
+                counts[i] = cnt;
+                if (cnt > 0) {
+                    meanR[i] = sr / cnt; meanG[i] = sg / cnt; meanB[i] = sb / cnt;
+                    meanL[i] = sl / cnt; meanGMag[i] = sgm / cnt;
+                }
+            }
+
+            const pad = Math.max(4, Math.floor(len * 0.18));
+            let bestPos = -1;
+            let bestStrength = 0;
+
+            for (let i = pad; i < len - pad; i++) {
+                if (counts[i] === 0) continue;
+
+                // 檢查 1：左右色彩突變 (例如紅積木緊貼藍積木)
+                const win = Math.min(4, Math.floor(pad * 0.6));
+                let lr = 0, lg = 0, lb = 0, lc = 0;
+                let rr = 0, rg = 0, rb = 0, rc = 0;
+                for (let k = 1; k <= win; k++) {
+                    if (counts[i - k] > 0) { lr += meanR[i - k]; lg += meanG[i - k]; lb += meanB[i - k]; lc++; }
+                    if (counts[i + k] > 0) { rr += meanR[i + k]; rg += meanG[i + k]; rb += meanB[i + k]; rc++; }
+                }
+                const cJump = (lc > 0 && rc > 0)
+                    ? colorDist(lr / lc, lg / lc, lb / lc, rr / rc, rg / rc, rb / rc)
+                    : 0;
+
+                // 檢查 2：中間深色接觸縫 (同色方形積木緊貼時嘅細縫陰影)
+                let leftMaxL = 0, rightMaxL = 0;
+                for (let k = 2; k <= Math.min(7, i); k++) if (meanL[i - k] > leftMaxL) leftMaxL = meanL[i - k];
+                for (let k = 2; k <= Math.min(7, len - 1 - i); k++) if (meanL[i + k] > rightMaxL) rightMaxL = meanL[i + k];
+                const lDip = Math.min(leftMaxL, rightMaxL) - meanL[i];
+
+                // 避免單一高對比花紋誤切：要求邊界同時伴隨一定梯度
+                const strongColorSeam = cJump > 74 && meanGMag[i] > 0.14;
+                const strongDarkCrack = lDip > 24 && meanGMag[i] > 0.20;
+                if (strongColorSeam || strongDarkCrack) {
+                    const strength = (strongColorSeam ? cJump / 74 : 0) + (strongDarkCrack ? lDip / 24 : 0);
+                    if (strength > bestStrength) {
+                        bestStrength = strength;
+                        bestPos = axis === 'x' ? x0 + i : y0 + i;
+                    }
+                }
+            }
+
+            return bestPos >= 0 ? { axis, pos: bestPos, strength: bestStrength } : null;
+        }
+
+        // 淨色背景群組篩選：容許同類物件有不同顏色，只用大小與形狀比例剔除離群雜物
+        function clusterPlainObjects(objs, w, h) {
+            if (objs.length <= 2) return objs;
+            const normDiag = Math.hypot(w, h) * 0.5;
+            let bestCluster = [];
+            let bestScore = -1;
+
+            for (const seed of objs) {
+                const sSize = Math.sqrt(seed.area);
+                const sAsp = Math.max(1, seed.aspect || 1);
+                const members = objs.filter(o => {
+                    const oSize = Math.sqrt(o.area);
+                    const oAsp = Math.max(1, o.aspect || 1);
+                    const sizeRatio = Math.max(sSize, oSize) / Math.max(1e-3, Math.min(sSize, oSize));
+                    const aspRatio = Math.max(sAsp, oAsp) / Math.max(1e-3, Math.min(sAsp, oAsp));
+                    // 容許平板斜影產生嘅適度透視大小差異，但排除細塵或超大雜物
+                    return sizeRatio <= 1.72 && aspRatio <= 1.95;
+                });
+
+                let centerSum = 0;
+                for (const m of members) {
+                    const dist = Math.hypot(m.cx - w * 0.5, m.cy - h * 0.5) / normDiag;
+                    centerSum += clamp(1 - dist * 0.8, 0.1, 1);
+                }
+                const score = members.length * 3.0 + centerSum * 0.5;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestCluster = members;
+                }
+            }
+            return bestCluster;
+        }
+
+        // 若 COCO-SSD 有偵測到物件，只喺高吻合度時借用中文名稱 (例如「蘋果」「樽」)
+        function matchCocoLabelToObjects(cocoPreds, srcW, srcH, plainObjs) {
+            if (!cocoPreds || cocoPreds.length === 0 || !plainObjs || plainObjs.length === 0) return '';
+            const counts = new Map();
+            for (const p of cocoPreds) {
+                if ((p.score || 0) < 0.45) continue;
+                if (IGNORE_SURFACE_CLASSES.has(p.class) || DEPRIORITIZED_CLASSES.has(p.class)) continue;
+                const xmin = (p.bbox[0] / srcW) * 1000;
+                const ymin = (p.bbox[1] / srcH) * 1000;
+                const xmax = ((p.bbox[0] + p.bbox[2]) / srcW) * 1000;
+                const ymax = ((p.bbox[1] + p.bbox[3]) / srcH) * 1000;
+                for (const obj of plainObjs) {
+                    if (obj.cx >= xmin && obj.cx <= xmax && obj.cy >= ymin && obj.cy <= ymax) {
+                        counts.set(p.class, (counts.get(p.class) || 0) + 1);
+                    }
+                }
+            }
+            let bestCls = null, bestHits = 0;
+            for (const [cls, hits] of counts.entries()) {
+                if (hits > bestHits) { bestHits = hits; bestCls = cls; }
+            }
+            const minNeed = plainObjs.length === 1 ? 1 : Math.max(2, Math.ceil(plainObjs.length * 0.5));
+            return bestCls && bestHits >= minNeed ? (CLASS_LABELS_ZH[bestCls] || bestCls) : '';
+        }
+
+        /* =====================================================================
          * 5C. 記憶庫管理與 UI (更新、鎖定、匯出／匯入、跨裝置同步)
          * ===================================================================== */
         function getActiveProfile() {
@@ -2629,6 +3495,7 @@
             state.lockedLabel = '';
             state.liveCandidateClass = null;
             state.liveCandidateFrames = 0;
+            state.plainBgActive = false;
             state.stableCount = 0;
             updateLiveCountUI(0);
             const prof = getActiveProfile();
@@ -3212,8 +4079,9 @@
                         text: [
                             "You are Step 1 of a 2-step precision object-counting system for students.",
                             "Do NOT output coordinates yet. First carefully examine the entire image and identify what REPEATING same-type foreground objects appear 2 or more times.",
+                            "Treat different colors of the SAME object type (e.g., red/blue/yellow blocks, or red/green apples) as ONE single repeating group unless they are completely different object categories.",
                             "Ignore background furniture, table textures, walls, hands, shadows, reflections, containers, and one-off stray objects unless zero repeating groups exist.",
-                            "For each repeating group, give a concise Traditional Chinese name, a crisp visualHint describing exact color/shape/material/relative size so Step 2 can lock onto ONLY those objects, an approximate integer count (>= 2), and mark isPrimary=true for the single main group closest to center/foreground."
+                            "For each repeating group, give a concise Traditional Chinese name, a crisp visualHint describing exact shape/material/colors/relative size so Step 2 can lock onto ONLY those objects, an approximate integer count (>= 2), and mark isPrimary=true for the single main group closest to center/foreground."
                         ].join("\n")
                     }]
                 },
@@ -3347,6 +4215,43 @@
                 const img = state.lastCapturedImg || await loadImageElement(dataUrl);
                 const iw = img.naturalWidth || img.width;
                 const ih = img.naturalHeight || img.height;
+
+                // 優先 0：淨色背景專用引擎 (毋須等 COCO-SSD 下載，秒速準確識別單色/多色、各類非預設物件)
+                const plainRes = detectOnPlainBackground(img, iw, ih, { maxDim: 340 });
+                if (plainRes.isPlain && plainRes.objects.length >= 1) {
+                    let label = plainRes.targetCategory || '物件';
+                    let chosenObjects = plainRes.objects;
+                    let extraGroups = [{ name: label, items: chosenObjects }];
+
+                    // 若本地 COCO-SSD 已經載入就緒，只用來借用物件名稱或處理極端側面重疊 (絕唔讓低分誤判蓋過淨色結果)
+                    if (state.cocoModel) {
+                        const preds = await detectWithCocoTiled(img);
+                        const matchedName = matchCocoLabelToObjects(preds, iw, ih, chosenObjects);
+                        if (matchedName) {
+                            label = matchedName;
+                            extraGroups = [{ name: label, items: chosenObjects }];
+                        }
+                        const cocoRes = processDetectionsPipeline(img, iw, ih, preds, null, {
+                            requireRepeating: true,
+                            allowSingleFallback: false,
+                            minScore: 0.56
+                        });
+                        if (cocoRes.objects.length > chosenObjects.length) {
+                            const avgScore = cocoRes.objects.reduce((s, o) => s + (o.score || 0), 0) / cocoRes.objects.length;
+                            if (avgScore >= 0.68 && !IGNORE_SURFACE_CLASSES.has(cocoRes.dominantClass) && !DEPRIORITIZED_CLASSES.has(cocoRes.dominantClass)) {
+                                label = cocoRes.dominantLabel;
+                                chosenObjects = cocoRes.objects;
+                                extraGroups = cocoRes.groups;
+                            }
+                        }
+                    }
+
+                    return {
+                        targetCategory: label,
+                        objects: chosenObjects,
+                        groups: extraGroups
+                    };
+                }
 
                 let bestResult = { targetCategory: '', objects: [], groups: [] };
 
