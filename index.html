@@ -1431,6 +1431,24 @@
                 ctx.quadraticCurveTo(a.cx + 8, a.cy - a.r * 1.15, a.cx + 16, a.cy - a.r * 1.08);
                 ctx.stroke();
 
+                // 蘋果主體
+                ctx.fillStyle = a.col;
+                ctx.beginPath();
+                ctx.arc(a.cx, a.cy, a.r, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 蘋果葉
+                ctx.fillStyle = '#15803D';
+                ctx.beginPath();
+                ctx.ellipse(a.cx + 18, a.cy - a.r * 0.88, 17, 9, -0.45, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 高光反光點
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+                ctx.beginPath();
+                ctx.ellipse(a.cx - a.r * 0.32, a.cy - a.r * 0.28, a.r * 0.16, a.r * 0.28, 0.45, 0, Math.PI * 2);
+                ctx.fill();
+
                 return makeObjectRecord({
                     id: cryptoRandomId(),
                     cx: (a.cx / 960) * 1000,
@@ -1960,7 +1978,7 @@
          * 10. 事件綁定 (支援觸控與滑鼠點擊)
          * ===================================================================== */
         el.startCameraBtn.addEventListener('click', async () => {
-            await initAudio();
+            initAudio(); // 唔阻塞相機授權請求，避免平板瀏覽器卡住
             const ok = await startCamera();
             if (ok) {
                 switchScreen('live');
@@ -2091,6 +2109,8 @@
             } else if (state.mode === 'live') {
                 startLiveLoop();
             }
+        });
+
         // 平板旋轉畫面時自動更新即時偵測畫布與圓標尺寸
         window.addEventListener('resize', () => {
             if (state.mode === 'live') {
