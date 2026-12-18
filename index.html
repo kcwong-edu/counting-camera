@@ -2950,6 +2950,10 @@
                             }
                         },
                         required: ["targetCategory", "objects"]
+                    }
+                }
+            };
+
             // 指數退避重試 (最多 2 次；若無 API Key 如公開網頁環境則立即停止重試)
             const delays = [1000, 2000];
             for (let attempt = 0; attempt <= delays.length; attempt++) {
