@@ -77,23 +77,38 @@
             pointer-events: none;
         }
 
-        /* 聚光燈圈 (利用巨大 box-shadow 實現柔和遮罩聚光效果) */
-        .spotlight-ring {
+        /* 圓形焦點光暈 (無方框，跟隨目前正在數的物件圓標脈動) */
+        @keyframes haloPulse {
+            0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.92; }
+            50% { transform: translate(-50%, -50%) scale(1.28); opacity: 0.55; }
+        }
+        .focus-halo {
             position: absolute;
-            border-radius: 22px;
-            border: 4px solid #fbbf24;
-            box-shadow:
-                0 0 0 9999px rgba(15, 23, 42, 0.5),
-                0 0 28px 6px rgba(251, 191, 36, 0.75),
-                inset 0 0 18px rgba(255, 255, 255, 0.35);
+            border-radius: 9999px;
+            border: 5px solid #fbbf24;
+            background: radial-gradient(circle, rgba(251, 191, 36, 0.32) 0%, rgba(251, 191, 36, 0.08) 55%, transparent 72%);
+            box-shadow: 0 0 26px 8px rgba(251, 191, 36, 0.7);
+            transform: translate(-50%, -50%);
             transition:
-                left 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-                top 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-                width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-                height 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-                opacity 0.28s ease;
+                left 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+                top 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+                width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+                height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 0.25s ease;
+            animation: haloPulse 1.05s ease-in-out infinite;
             pointer-events: none;
-            z-index: 20;
+            z-index: 25;
+        }
+
+        /* 標記圓點尺寸自適應與彈跳動畫 */
+        .count-badge {
+            width: var(--badge-size, 48px);
+            height: var(--badge-size, 48px);
+            font-size: calc(var(--badge-size, 48px) * 0.48);
+        }
+        .count-badge-active {
+            box-shadow: 0 0 0 5px rgba(251, 191, 36, 0.85), 0 8px 20px rgba(0, 0, 0, 0.38) !important;
+            z-index: 35 !important;
         }
 
         /* 標記圓點彈跳出現動畫 */
@@ -275,6 +290,7 @@
             <div id="photoCountBadge" class="px-6 py-1.5 rounded-full bg-amber-400 border-4 border-white shadow-[0_6px_20px_rgba(0,0,0,0.3)] flex items-baseline gap-1.5">
                 <span id="photoCurrentNum" class="font-num text-4xl sm:text-5xl font-bold text-slate-900 leading-none">0</span>
                 <span id="photoSlashTotal" class="font-num text-xl sm:text-2xl font-bold text-slate-700/80 leading-none">/ 0</span>
+                <span id="photoCategoryTag" class="hidden ml-1 px-2.5 py-0.5 rounded-full bg-white/75 text-slate-800 text-xs sm:text-sm font-black self-center"></span>
             </div>
 
             <!-- 右上角：音效開關 -->
@@ -295,8 +311,8 @@
             <div id="photoStage" class="relative max-w-full max-h-full rounded-3xl overflow-hidden shadow-2xl bg-slate-800 inline-flex items-center justify-center cursor-pointer">
                 <img id="capturedImage" alt="已拍攝的物件" class="block max-w-full max-h-[calc(100dvh-210px)] w-auto h-auto object-contain select-none pointer-events-none">
 
-                <!-- 聚光燈高亮框 (動態跟隨正在數的物件) -->
-                <div id="spotlightRing" class="spotlight-ring opacity-0"></div>
+                <!-- 圓形焦點光暈 (無外框，只高亮正在數的圓標) -->
+                <div id="focusHalo" class="focus-halo opacity-0"></div>
 
                 <!-- 編號圓點疊加層 -->
                 <div id="markersLayer" class="absolute inset-0 z-30"></div>
@@ -379,8 +395,34 @@
         // 五聲音階 (讓逐個數時發出柔和悅耳的遞升木琴聲)
         const SCALE_NOTES = ['C5', 'D5', 'E5', 'G5', 'A5', 'C6', 'D6', 'E6', 'G6', 'A6'];
 
-        // COCO-SSD 過大的背景表面類別，當佔畫面超過 62% 時略過，避免把「整張枱」也算成一件物件
-        const IGNORE_LARGE_CLASSES = new Set(['dining table', 'bed', 'couch', 'bench', 'refrigerator']);
+        // COCO-SSD 背景大型表面類別 (有其他前景物件時自動剔除)
+        const IGNORE_SURFACE_CLASSES = new Set(['dining table', 'bed', 'couch', 'bench', 'refrigerator', 'toilet', 'sink', 'oven', 'microwave']);
+
+        // 人物在課堂通常係背景或手持鏡頭的雙手，除非畫面只剩人物否則降權避免干擾
+        const DEPRIORITIZED_CLASSES = new Set(['person']);
+
+        // 幾何上偏向圓形或正方形的物件 (若寬高比過大，極可能係兩件以上貼埋一齊被合併)
+        const COMPACT_CLASSES = new Set(['apple', 'orange', 'sports ball', 'cup', 'bowl', 'donut', 'vase', 'cake', 'clock', 'mouse', 'teddy bear']);
+
+        // 細長型物件 (並排緊貼時寬度會異常變闊，但不可因垂直細長而誤切)
+        const TALL_CLASSES = new Set(['bottle', 'wine glass', 'fork', 'knife', 'spoon', 'toothbrush', 'cell phone', 'remote']);
+
+        // 常見物件繁體中文短名對照 (只於狀態小標顯示已鎖定的同類物件名稱)
+        const CLASS_LABELS_ZH = {
+            'apple': '蘋果', 'orange': '橙', 'banana': '香蕉', 'cup': '杯',
+            'bottle': '樽', 'wine glass': '玻璃杯', 'bowl': '碗', 'vase': '花瓶',
+            'spoon': '匙羹', 'fork': '叉', 'knife': '刀', 'book': '書',
+            'sports ball': '波', 'chair': '椅', 'cell phone': '手機', 'remote': '遙控器',
+            'mouse': '滑鼠', 'keyboard': '鍵盤', 'scissors': '較剪', 'teddy bear': '公仔',
+            'donut': '冬甩', 'cake': '蛋糕', 'sandwich': '三文治', 'pizza': '薄餅',
+            'carrot': '紅蘿蔔', 'broccoli': '西蘭花', 'clock': '時鐘', 'backpack': '書包',
+            'umbrella': '雨遮', 'handbag': '手袋', 'potted plant': '盆栽', 'laptop': '電腦',
+            'person': '人物', 'car': '車', 'truck': '貨車', 'dog': '狗', 'cat': '貓'
+        };
+
+        // 輕量離線畫布：用作視覺分析及切開緊貼物件的接觸縫低谷
+        const splitCanvas = document.createElement('canvas');
+        const splitCtx = splitCanvas.getContext('2d', { willReadFrequently: true });
 
         const state = {
             mode: 'welcome',          // 'welcome' | 'live' | 'photo'
@@ -394,13 +436,18 @@
             liveLoopId: null,
             isDetectingLive: false,
             lastDetectTime: 0,
-            smoothedBoxes: [],        // 平滑處理後的即時偵測物件
+            smoothedBoxes: [],        // 已篩選、切分並排序的同類物件中心點陣列
+            liveDisplayMarkers: [],   // 平滑插值中的圓標顯示座標 [{ x, y }]
+            lockedClass: null,        // 目前鎖定的同類物件英文類別
+            lockedLabel: '',          // 目前鎖定的中文短名
+            emptyDetectFrames: 0,     // 連續無物件幀數 (用來適時解除鎖定)
             stableCount: 0,
             pendingCount: 0,
             pendingCountFrames: 0,
 
             // 影相逐個數模式狀態
-            objects: [],              // [{ id, ymin, xmin, ymax, xmax, name }] (0~1000 正規化座標)
+            objects: [],              // [{ id, cx, cy, w, h, xmin, ymin, xmax, ymax, name }] (0~1000 正規化)
+            targetCategory: '',       // 已鎖定的目標同類物件名稱
             currentStep: 0,           // 目前已數到第幾個 (0 = 尚未開始)
             isPlaying: false,
             isSlow: true,             // true = 1.65秒/個，false = 0.9秒/個
@@ -444,9 +491,10 @@
             photoCountBadge: document.getElementById('photoCountBadge'),
             photoCurrentNum: document.getElementById('photoCurrentNum'),
             photoSlashTotal: document.getElementById('photoSlashTotal'),
+            photoCategoryTag: document.getElementById('photoCategoryTag'),
             photoStage: document.getElementById('photoStage'),
             capturedImage: document.getElementById('capturedImage'),
-            spotlightRing: document.getElementById('spotlightRing'),
+            focusHalo: document.getElementById('focusHalo'),
             markersLayer: document.getElementById('markersLayer'),
             analyzingOverlay: document.getElementById('analyzingOverlay'),
             confettiCanvas: document.getElementById('confettiCanvas'),
@@ -704,32 +752,29 @@
                     state.isDetectingLive = true;
                     state.lastDetectTime = timestamp;
                     try {
-                        const raw = await state.cocoModel.detect(el.video, 20, 0.42);
+                        // 稍微提高信心門檻減少雜物誤報，之後再經同類篩選與緊貼切分演算法
+                        const raw = await state.cocoModel.detect(el.video, 30, 0.44);
                         const vw = el.video.videoWidth;
                         const vh = el.video.videoHeight;
-                        const frameArea = vw * vh;
 
-                        // 過濾面積過大的背景物件 (例如整張餐桌)
-                        const filtered = raw.filter(p => {
-                            const area = p.bbox[2] * p.bbox[3];
-                            if (IGNORE_LARGE_CLASSES.has(p.class) && area / frameArea > 0.62) {
-                                return false;
+                        const result = processDetectionsPipeline(el.video, vw, vh, raw, state.lockedClass);
+                        state.smoothedBoxes = result.objects;
+
+                        if (result.objects.length > 0) {
+                            state.emptyDetectFrames = 0;
+                            state.lockedClass = result.dominantClass;
+                            state.lockedLabel = result.dominantLabel;
+                            setModelStatus('ready', result.dominantLabel || '即時辨識');
+                        } else {
+                            state.emptyDetectFrames++;
+                            if (state.emptyDetectFrames >= 6) {
+                                state.lockedClass = null;
+                                state.lockedLabel = '';
+                                setModelStatus('ready', '即時辨識');
                             }
-                            return area / frameArea > 0.004;
-                        });
+                        }
 
-                        // 依閱讀順序排列 (由上而下、由左而右)
-                        const normObjs = filtered.map(p => ({
-                            ymin: (p.bbox[1] / vh) * 1000,
-                            xmin: (p.bbox[0] / vw) * 1000,
-                            ymax: ((p.bbox[1] + p.bbox[3]) / vh) * 1000,
-                            xmax: ((p.bbox[0] + p.bbox[2]) / vw) * 1000,
-                            score: p.score,
-                            rawBox: p.bbox
-                        }));
-                        state.smoothedBoxes = sortObjectsReadingOrder(normObjs);
-
-                        // 簡單防閃爍處理：連續 2 次偵測相同數量才觸發跳動更新
+                        // 防閃爍處理：連續 2 次偵測相同數量才觸發大數字跳動更新
                         const newCount = state.smoothedBoxes.length;
                         if (newCount !== state.stableCount) {
                             if (newCount === state.pendingCount) {
@@ -770,7 +815,7 @@
             el.liveCountPill.classList.add('animate-pop');
         }
 
-        // 繪製即時偵測彩色圓角框及編號徽章
+        // 繪製無外框的純圓標與數字 (中心平滑跟隨物件，視覺更簡潔)
         function renderLiveOverlay() {
             const canvas = el.liveCanvas;
             const rect = canvas.getBoundingClientRect();
@@ -784,93 +829,445 @@
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, rect.width, rect.height);
 
-            if (!el.video.videoWidth || state.smoothedBoxes.length === 0) return;
+            if (!el.video.videoWidth || state.smoothedBoxes.length === 0) {
+                state.liveDisplayMarkers = [];
+                return;
+            }
 
             const vw = el.video.videoWidth;
             const vh = el.video.videoHeight;
             const { scale, offsetX, offsetY } = getCoverTransform(vw, vh, rect.width, rect.height);
             const isMirrored = state.facingMode === 'user';
 
-            state.smoothedBoxes.forEach((obj, idx) => {
-                const color = COLORS[idx % COLORS.length];
-                let x = (obj.xmin / 1000) * vw * scale + offsetX;
-                const y = (obj.ymin / 1000) * vh * scale + offsetY;
-                const w = ((obj.xmax - obj.xmin) / 1000) * vw * scale;
-                const h = ((obj.ymax - obj.ymin) / 1000) * vh * scale;
+            // 計算目標中心點像素位置，並因應物件間距自動微調圓標半徑
+            const targets = state.smoothedBoxes.map(obj => {
+                let cx = (obj.cx / 1000) * vw * scale + offsetX;
+                const cy = (obj.cy / 1000) * vh * scale + offsetY;
+                if (isMirrored) cx = rect.width - cx;
+                const approxSpan = Math.min((obj.w / 1000) * vw * scale, (obj.h / 1000) * vh * scale);
+                return { cx, cy, approxSpan };
+            });
 
-                if (isMirrored) {
-                    x = rect.width - x - w;
+            // 依最近相鄰距離限制圓標半徑，避免緊貼物件時數字互相遮擋
+            let minPairDist = Infinity;
+            for (let i = 0; i < targets.length; i++) {
+                for (let j = i + 1; j < targets.length; j++) {
+                    const d = Math.hypot(targets[i].cx - targets[j].cx, targets[i].cy - targets[j].cy);
+                    if (d < minPairDist) minPairDist = d;
                 }
+            }
+            const maxAllowedRadius = Number.isFinite(minPairDist) ? clamp(minPairDist * 0.42, 16, 28) : 26;
 
-                // 繪製柔和圓角偵測框
+            // 數量不變時平滑插值圓標位置，避免鏡頭輕微晃動造成數字跳動
+            if (state.liveDisplayMarkers.length === targets.length) {
+                for (let i = 0; i < targets.length; i++) {
+                    state.liveDisplayMarkers[i].x += (targets[i].cx - state.liveDisplayMarkers[i].x) * 0.3;
+                    state.liveDisplayMarkers[i].y += (targets[i].cy - state.liveDisplayMarkers[i].y) * 0.3;
+                }
+            } else {
+                state.liveDisplayMarkers = targets.map(t => ({ x: t.cx, y: t.cy }));
+            }
+
+            targets.forEach((t, idx) => {
+                const pos = state.liveDisplayMarkers[idx];
+                const color = COLORS[idx % COLORS.length];
+                const radius = clamp(Math.min(t.approxSpan * 0.22, maxAllowedRadius), 16, 26);
+
                 ctx.save();
-                ctx.strokeStyle = color;
-                ctx.lineWidth = 4;
-                ctx.fillStyle = hexToRgba(color, 0.14);
-                drawRoundedRect(ctx, x, y, w, h, Math.min(20, Math.min(w, h) * 0.25));
-                ctx.fill();
-                ctx.stroke();
+                // 柔和投影提升清晰度
+                ctx.shadowColor = 'rgba(15, 23, 42, 0.38)';
+                ctx.shadowBlur = 10;
+                ctx.shadowOffsetY = 3;
 
-                // 繪製右上角或左上角圓形編號牌
-                const cx = x + 22;
-                const cy = Math.max(24, y + 22);
+                // 繪製彩色圓標本體 (無任何物件方形框)
                 ctx.beginPath();
-                ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+                ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
                 ctx.fillStyle = color;
                 ctx.fill();
-                ctx.lineWidth = 3;
+
+                ctx.shadowColor = 'transparent';
+                ctx.lineWidth = Math.max(2.5, radius * 0.14);
                 ctx.strokeStyle = '#ffffff';
                 ctx.stroke();
 
+                // 繪製置中圓潤白色數字
                 ctx.fillStyle = '#ffffff';
-                ctx.font = '700 20px Fredoka, sans-serif';
+                ctx.font = `700 ${Math.round(radius * 1.05)}px Fredoka, sans-serif`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                ctx.fillText(String(idx + 1), cx, cy + 1);
+                ctx.fillText(String(idx + 1), pos.x, pos.y + 1);
                 ctx.restore();
             });
         }
 
-        function drawRoundedRect(ctx, x, y, w, h, r) {
-            ctx.beginPath();
-            ctx.moveTo(x + r, y);
-            ctx.lineTo(x + w - r, y);
-            ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-            ctx.lineTo(x + w, y + h - r);
-            ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-            ctx.lineTo(x + r, y + h);
-            ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-            ctx.lineTo(x, y + r);
-            ctx.quadraticCurveTo(x, y, x + r, y);
-            ctx.closePath();
-        }
-
-        function hexToRgba(hex, alpha) {
-            const clean = hex.replace('#', '');
-            const r = parseInt(clean.substring(0, 2), 16);
-            const g = parseInt(clean.substring(2, 4), 16);
-            const b = parseInt(clean.substring(4, 6), 16);
-            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-        }
-
         /* =====================================================================
-         * 5. 物件排序與去重演算法 (確保由上而下、由左而右逐行順數)
+         * 5. 同類篩選、緊貼切分、去重與閱讀順序排序演算法
          * ===================================================================== */
-        function sortObjectsReadingOrder(items) {
-            if (items.length <= 1) return items;
+        function processDetectionsPipeline(sourceEl, srcW, srcH, rawPreds, lockedClass) {
+            if (!rawPreds || rawPreds.length === 0 || !srcW || !srcH) {
+                return { objects: [], dominantClass: null, dominantLabel: '' };
+            }
 
-            // 先計算每個物件的中心點及高度
-            const enriched = items.map(it => ({
-                ...it,
-                cx: (it.xmin + it.xmax) / 2,
-                cy: (it.ymin + it.ymax) / 2,
-                h: Math.max(20, it.ymax - it.ymin)
-            }));
+            const frameArea = srcW * srcH;
+
+            // 步驟 1：轉成正規化座標 (0~1000)，剔除極小雜訊或覆蓋全畫面背景表面
+            const candidates = [];
+            for (const p of rawPreds) {
+                const areaRatio = (p.bbox[2] * p.bbox[3]) / frameArea;
+                if (areaRatio < 0.0025) continue;
+                if (IGNORE_SURFACE_CLASSES.has(p.class) && areaRatio > 0.35) continue;
+
+                const xmin = clamp((p.bbox[0] / srcW) * 1000, 0, 1000);
+                const ymin = clamp((p.bbox[1] / srcH) * 1000, 0, 1000);
+                const xmax = clamp(((p.bbox[0] + p.bbox[2]) / srcW) * 1000, 0, 1000);
+                const ymax = clamp(((p.bbox[1] + p.bbox[3]) / srcH) * 1000, 0, 1000);
+                candidates.push(makeObjectRecord({
+                    cls: p.class,
+                    score: p.score || 0.5,
+                    xmin, ymin, xmax, ymax,
+                    name: CLASS_LABELS_ZH[p.class] || p.class
+                }));
+            }
+
+            if (candidates.length === 0) {
+                return { objects: [], dominantClass: null, dominantLabel: '' };
+            }
+
+            // 步驟 2：先按類別分組，於組內做初步去重並「切開貼太近被合併的大物件」
+            // (先切分再評分，避免 3 件貼在一起的蘋果被當成 1 件，輸給背景 2 張椅子)
+            const groups = new Map();
+            for (const item of candidates) {
+                if (!groups.has(item.cls)) groups.set(item.cls, []);
+                groups.get(item.cls).push(item);
+            }
+
+            const processedGroups = new Map();
+            for (const [cls, items] of groups.entries()) {
+                const deduped = deduplicateObjects(items);
+                const splitItems = (IGNORE_SURFACE_CLASSES.has(cls) || DEPRIORITIZED_CLASSES.has(cls))
+                    ? deduped
+                    : splitMergedObjects(sourceEl, srcW, srcH, cls, deduped);
+                processedGroups.set(cls, deduplicateObjects(splitItems));
+            }
+
+            // 步驟 3：篩選出唯一主目標同類物件 (綜合考慮數量、畫面中央位置、信心度與背景降權)
+            const { dominantClass, items: winningItems } = filterDominantCategory(processedGroups, lockedClass);
+            if (!dominantClass || winningItems.length === 0) {
+                return { objects: [], dominantClass: null, dominantLabel: '' };
+            }
+
+            // 步驟 4：剔除同類群組入面極細小的遠景誤判雜訊
+            const cleaned = rejectSizeOutliers(winningItems);
+            const sorted = sortObjectsReadingOrder(cleaned);
+
+            return {
+                objects: sorted,
+                dominantClass,
+                dominantLabel: CLASS_LABELS_ZH[dominantClass] || dominantClass
+            };
+        }
+
+        function filterDominantCategory(processedGroups, lockedClass) {
+            const entries = Array.from(processedGroups.entries());
+            if (entries.length === 0) return { dominantClass: null, items: [] };
+
+            // 檢查是否存在明顯的前景可數物件 (用來降權人物與大型傢俬表面)
+            const hasForegroundObjects = entries.some(([cls, items]) =>
+                !IGNORE_SURFACE_CLASSES.has(cls) && !DEPRIORITIZED_CLASSES.has(cls) && items.length > 0
+            );
+
+            let bestClass = null;
+            let bestItems = [];
+            let bestScore = -Infinity;
+
+            for (const [cls, items] of entries) {
+                if (items.length === 0) continue;
+
+                // 中央距離分數：學生刻意影住的目標物件通常集中在鏡頭中央
+                let centerScore = 0;
+                let confSum = 0;
+                for (const it of items) {
+                    const dist = Math.hypot(it.cx - 500, it.cy - 500) / 707;
+                    centerScore += clamp(1 - dist * 1.15, 0.08, 1);
+                    confSum += it.score || 0.5;
+                }
+                const avgConf = confSum / items.length;
+
+                let score = items.length * 2.25 + centerScore * 1.85 + avgConf * 1.0;
+
+                // 若即時模式已鎖定某一類別，給予輕微穩定加分防止閃爍跳來跳去
+                if (lockedClass && cls === lockedClass) {
+                    score += 1.4;
+                }
+
+                // 當有其他前景可數物件時，大大降低背景表面及手持鏡頭人物的權重
+                if (hasForegroundObjects && IGNORE_SURFACE_CLASSES.has(cls)) {
+                    score *= 0.1;
+                }
+                if (hasForegroundObjects && DEPRIORITIZED_CLASSES.has(cls)) {
+                    score *= 0.16;
+                }
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestClass = cls;
+                    bestItems = items;
+                }
+            }
+
+            return { dominantClass: bestClass, items: bestItems };
+        }
+
+        function rejectSizeOutliers(items) {
+            if (items.length <= 2) return items;
+            const areas = items.map(it => it.w * it.h).sort((a, b) => a - b);
+            const medianArea = areas[Math.floor(areas.length / 2)];
+            // 只剔除遠小於同伴的遠景雜訊 (< 22% 中位數面積)，保留正常透視差異
+            return items.filter(it => (it.w * it.h) >= medianArea * 0.22);
+        }
+
+        function splitMergedObjects(sourceEl, srcW, srcH, cls, items) {
+            if (items.length === 0) return [];
+
+            // 以較小的 35% 百分位數作為「單件標準大小」基準，避免被合併大框拉高平均值
+            const areas = items.map(it => it.w * it.h).sort((a, b) => a - b);
+            const refArea = items.length >= 2 ? areas[Math.floor(areas.length * 0.35)] : 0;
+
+            const ratios = items.map(it => it.w / Math.max(1, it.h)).sort((a, b) => a - b);
+            const refRatio = items.length >= 2
+                ? ratios[Math.floor(ratios.length * 0.5)]
+                : (TALL_CLASSES.has(cls) ? 0.5 : 1.0);
+
+            const output = [];
+            for (const box of items) {
+                const pieces = splitBoxRecursively(sourceEl, srcW, srcH, box, refRatio, refArea, 0);
+                output.push(...pieces);
+            }
+            return output;
+        }
+
+        function splitBoxRecursively(sourceEl, srcW, srcH, box, expectedSingleRatio, refArea, depth) {
+            if (depth >= 2 || box.w < 38 || box.h < 38) return [box];
+
+            const isCompact = COMPACT_CLASSES.has(box.cls);
+            const isTall = TALL_CLASSES.has(box.cls);
+            const area = box.w * box.h;
+            const aspect = box.w / Math.max(1, box.h);
+            const areaOversized = refArea > 0 && area > refArea * 1.62;
+
+            let axis = null;
+            let expectedParts = 2;
+
+            if (isCompact) {
+                if (aspect >= 1.52) {
+                    axis = 'x';
+                    expectedParts = clamp(Math.round(aspect), 2, 5);
+                } else if (1 / aspect >= 1.54) {
+                    axis = 'y';
+                    expectedParts = clamp(Math.round(1 / aspect), 2, 5);
+                } else if (areaOversized) {
+                    axis = box.w >= box.h ? 'x' : 'y';
+                    expectedParts = clamp(Math.round(area / refArea), 2, 4);
+                }
+            } else if (isTall) {
+                // 樽、杯等細長物件緊貼並排時，寬度或面積會顯著增加
+                if (aspect > Math.max(0.75, expectedSingleRatio * 1.55) || (areaOversized && box.w >= box.h * 0.72)) {
+                    axis = 'x';
+                    expectedParts = refArea > 0
+                        ? clamp(Math.round(area / refArea), 2, 5)
+                        : clamp(Math.round(aspect / Math.max(0.38, expectedSingleRatio)), 2, 4);
+                }
+            } else if (areaOversized) {
+                if (aspect > expectedSingleRatio * 1.32) {
+                    axis = 'x';
+                    expectedParts = clamp(Math.round(area / refArea), 2, 4);
+                } else if (1 / aspect > (1 / Math.max(0.25, expectedSingleRatio)) * 1.32) {
+                    axis = 'y';
+                    expectedParts = clamp(Math.round(area / refArea), 2, 4);
+                }
+            }
+
+            if (!axis) return [box];
+
+            const splitFracs = findValleySplitFractions(sourceEl, srcW, srcH, box, axis, expectedParts, isCompact);
+            if (!splitFracs || splitFracs.length === 0) return [box];
+
+            const cuts = [0, ...splitFracs, 1];
+            const result = [];
+            for (let i = 0; i < cuts.length - 1; i++) {
+                const f1 = cuts[i];
+                const f2 = cuts[i + 1];
+                if (f2 - f1 < 0.14) continue;
+                const sub = makeObjectRecord({
+                    cls: box.cls,
+                    score: box.score,
+                    name: box.name,
+                    xmin: axis === 'x' ? box.xmin + box.w * f1 : box.xmin,
+                    xmax: axis === 'x' ? box.xmin + box.w * f2 : box.xmax,
+                    ymin: axis === 'y' ? box.ymin + box.h * f1 : box.ymin,
+                    ymax: axis === 'y' ? box.ymin + box.h * f2 : box.ymax
+                });
+                result.push(...splitBoxRecursively(sourceEl, srcW, srcH, sub, expectedSingleRatio, refArea, depth + 1));
+            }
+            return result.length > 0 ? result : [box];
+        }
+
+        // 利用前景色彩對比與接觸陰影低谷找出緊貼物件之間的切縫
+        function findValleySplitFractions(sourceEl, srcW, srcH, box, axis, expectedParts, isCompact) {
+            try {
+                if (!splitCtx) return null;
+
+                const sx = Math.floor((box.xmin / 1000) * srcW);
+                const sy = Math.floor((box.ymin / 1000) * srcH);
+                const sw = Math.max(8, Math.ceil((box.w / 1000) * srcW));
+                const sh = Math.max(8, Math.ceil((box.h / 1000) * srcH));
+
+                const cw = axis === 'x' ? 64 : 40;
+                const ch = axis === 'x' ? 40 : 64;
+                splitCanvas.width = cw;
+                splitCanvas.height = ch;
+                splitCtx.drawImage(sourceEl, sx, sy, sw, sh, 0, 0, cw, ch);
+
+                const data = splitCtx.getImageData(0, 0, cw, ch).data;
+
+                // 取框內四個角落像素平均色作為桌面/背景色估算
+                let br = 0, bg = 0, bb = 0, bc = 0;
+                const corners = [
+                    [0, 0], [cw - 3, 0], [0, ch - 3], [cw - 3, ch - 3]
+                ];
+                for (const [cx0, cy0] of corners) {
+                    for (let dy = 0; dy < 3; dy++) {
+                        for (let dx = 0; dx < 3; dx++) {
+                            const p = ((cy0 + dy) * cw + (cx0 + dx)) * 4;
+                            br += data[p];
+                            bg += data[p + 1];
+                            bb += data[p + 2];
+                            bc++;
+                        }
+                    }
+                }
+                br /= bc; bg /= bc; bb /= bc;
+
+                // 建立沿切分軸的一維前景密度 + 接觸陰影亮度曲線
+                const len = axis === 'x' ? cw : ch;
+                const cross = axis === 'x' ? ch : cw;
+                const fg = new Float32Array(len);
+                const luma = new Float32Array(len);
+
+                const cStart = Math.floor(cross * 0.16);
+                const cEnd = Math.ceil(cross * 0.84);
+                const cSpan = Math.max(1, cEnd - cStart);
+
+                for (let i = 0; i < len; i++) {
+                    let fSum = 0;
+                    let lSum = 0;
+                    for (let j = cStart; j < cEnd; j++) {
+                        const x = axis === 'x' ? i : j;
+                        const y = axis === 'x' ? j : i;
+                        const p = (y * cw + x) * 4;
+                        const r = data[p], g = data[p + 1], b = data[p + 2];
+                        fSum += Math.hypot(r - br, g - bg, b - bb);
+                        lSum += 0.299 * r + 0.587 * g + 0.114 * b;
+                    }
+                    fg[i] = fSum / cSpan;
+                    luma[i] = lSum / cSpan;
+                }
+
+                // 正規化至 0..1 並平滑雜訊
+                const norm = (arr) => {
+                    let mn = Infinity, mx = -Infinity;
+                    for (let i = 0; i < arr.length; i++) {
+                        if (arr[i] < mn) mn = arr[i];
+                        if (arr[i] > mx) mx = arr[i];
+                    }
+                    const range = Math.max(1e-3, mx - mn);
+                    return arr.map(v => (v - mn) / range);
+                };
+                const nFg = norm(fg);
+                const nLuma = norm(luma);
+                const rawSig = new Float32Array(len);
+                for (let i = 0; i < len; i++) {
+                    rawSig[i] = 0.62 * nFg[i] + 0.38 * nLuma[i];
+                }
+                const sig = new Float32Array(len);
+                for (let i = 0; i < len; i++) {
+                    const prev = rawSig[Math.max(0, i - 1)];
+                    const next = rawSig[Math.min(len - 1, i + 1)];
+                    sig[i] = 0.25 * prev + 0.5 * rawSig[i] + 0.25 * next;
+                }
+
+                const aspect = axis === 'x' ? (box.w / Math.max(1, box.h)) : (box.h / Math.max(1, box.w));
+                const seams = [];
+                for (let s = 1; s < expectedParts; s++) {
+                    const target = s / expectedParts;
+                    const winStart = Math.max(Math.floor(len * 0.16), Math.floor(len * (target - 0.14)));
+                    const winEnd = Math.min(Math.ceil(len * 0.84), Math.ceil(len * (target + 0.14)));
+                    let minIdx = Math.round(len * target);
+                    let minVal = Infinity;
+                    for (let i = winStart; i <= winEnd; i++) {
+                        if (sig[i] < minVal) {
+                            minVal = sig[i];
+                            minIdx = i;
+                        }
+                    }
+
+                    // 比較切縫左右兩側的物件中心峰值，確認真的有凹谷/縫隙
+                    const leftFrom = Math.max(0, Math.floor(len * ((s - 1) / expectedParts)));
+                    const rightTo = Math.min(len - 1, Math.ceil(len * ((s + 1) / expectedParts)));
+                    let leftPeak = 0, rightPeak = 0;
+                    for (let i = leftFrom; i < minIdx; i++) if (sig[i] > leftPeak) leftPeak = sig[i];
+                    for (let i = minIdx + 1; i <= rightTo; i++) if (sig[i] > rightPeak) rightPeak = sig[i];
+                    const refPeak = Math.min(leftPeak, rightPeak);
+
+                    const strongValley = refPeak > 0.1 && minVal < refPeak * 0.82;
+                    // 若為圓形/方形物件且寬高比非常懸殊 (例如兩個蘋果直貼橫排 >= 1.85)，亦可靠切分
+                    const forcedCompactSplit = isCompact && aspect >= (expectedParts - 0.16);
+
+                    if (strongValley || forcedCompactSplit) {
+                        seams.push(minIdx / len);
+                    }
+                }
+                return seams.length > 0 ? seams.sort((a, b) => a - b) : null;
+            } catch (e) {
+                // 若因畫面受限未能讀取像素，遇到極端寬高比的圓形物件仍做幾何均分
+                const aspect = axis === 'x' ? (box.w / Math.max(1, box.h)) : (box.h / Math.max(1, box.w));
+                if (isCompact && aspect >= 1.85) {
+                    const fallbackSeams = [];
+                    for (let s = 1; s < expectedParts; s++) fallbackSeams.push(s / expectedParts);
+                    return fallbackSeams;
+                }
+                return null;
+            }
+        }
+
+        function makeObjectRecord(raw) {
+            const xmin = clamp(raw.xmin ?? ((raw.cx ?? 500) - (raw.w ?? 90) / 2), 0, 1000);
+            const xmax = clamp(raw.xmax ?? ((raw.cx ?? 500) + (raw.w ?? 90) / 2), 0, 1000);
+            const ymin = clamp(raw.ymin ?? ((raw.cy ?? 500) - (raw.h ?? 90) / 2), 0, 1000);
+            const ymax = clamp(raw.ymax ?? ((raw.cy ?? 500) + (raw.h ?? 90) / 2), 0, 1000);
+            const w = Math.max(20, xmax - xmin);
+            const h = Math.max(20, ymax - ymin);
+            return {
+                id: raw.id || cryptoRandomId(),
+                cls: raw.cls || '',
+                score: raw.score ?? 1,
+                xmin, xmax, ymin, ymax,
+                w, h,
+                cx: raw.cx ?? (xmin + xmax) / 2,
+                cy: raw.cy ?? (ymin + ymax) / 2,
+                name: raw.name || '物件'
+            };
+        }
+
+        function sortObjectsReadingOrder(items) {
+            if (items.length <= 1) return items.map(makeObjectRecord);
+
+            const enriched = items.map(makeObjectRecord);
 
             // 取得高度中位數決定「同一行」的容許誤差
             const heights = enriched.map(e => e.h).sort((a, b) => a - b);
             const medianH = heights[Math.floor(heights.length / 2)];
-            const rowTol = Math.max(70, medianH * 0.55);
+            const rowTol = Math.max(60, medianH * 0.55);
 
             // 先依 y 排序並分行
             enriched.sort((a, b) => a.cy - b.cy);
@@ -889,16 +1286,7 @@
             const sorted = [];
             for (const row of rows) {
                 row.items.sort((a, b) => a.cx - b.cx);
-                for (const item of row.items) {
-                    sorted.push({
-                        id: item.id || cryptoRandomId(),
-                        ymin: item.ymin,
-                        xmin: item.xmin,
-                        ymax: item.ymax,
-                        xmax: item.xmax,
-                        name: item.name || '物件'
-                    });
-                }
+                sorted.push(...row.items);
             }
             return sorted;
         }
@@ -910,20 +1298,29 @@
             const y2 = Math.min(a.ymax, b.ymax);
             const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
             if (inter === 0) return 0;
-            const areaA = (a.xmax - a.xmin) * (a.ymax - a.ymin);
-            const areaB = (b.xmax - b.xmin) * (b.ymax - b.ymin);
+            const areaA = a.w * a.h;
+            const areaB = b.w * b.h;
             return inter / (areaA + areaB - inter);
         }
 
-        function deduplicateBoxes(boxes) {
+        // 改良去重：同類物件緊貼並排時，只要中心點明顯分開就保留兩件，避免誤刪
+        function deduplicateObjects(items) {
+            const ordered = [...items].sort((a, b) => (b.score ?? 1) - (a.score ?? 1));
             const kept = [];
-            for (const b of boxes) {
-                // 濾掉無效或過大/過小框
-                const w = b.xmax - b.xmin;
-                const h = b.ymax - b.ymin;
-                if (w < 18 || h < 18 || w * h > 820000) continue;
-                const duplicate = kept.some(k => computeIoU(k, b) > 0.52);
-                if (!duplicate) kept.push(b);
+            for (const raw of ordered) {
+                const b = makeObjectRecord(raw);
+                if (b.w < 16 || b.h < 16 || b.w * b.h > 850000) continue;
+
+                const isDup = kept.some(k => {
+                    const iou = computeIoU(k, b);
+                    const centerDist = Math.hypot(k.cx - b.cx, k.cy - b.cy);
+                    const minSpan = Math.min(Math.max(k.w, k.h), Math.max(b.w, b.h));
+                    if (iou > 0.65) return true;
+                    if (iou > 0.32 && centerDist < minSpan * 0.42) return true;
+                    if (centerDist < minSpan * 0.30) return true;
+                    return false;
+                });
+                if (!isDup) kept.push(b);
             }
             return kept;
         }
@@ -1034,40 +1431,22 @@
                 ctx.quadraticCurveTo(a.cx + 8, a.cy - a.r * 1.15, a.cx + 16, a.cy - a.r * 1.08);
                 ctx.stroke();
 
-                // 綠葉
-                ctx.fillStyle = '#16A34A';
-                ctx.beginPath();
-                ctx.ellipse(a.cx + 22, a.cy - a.r * 0.95, 22, 11, -0.45, 0, Math.PI * 2);
-                ctx.fill();
-
-                // 果身
-                ctx.fillStyle = a.col;
-                ctx.beginPath();
-                ctx.arc(a.cx - a.r * 0.14, a.cy, a.r * 0.84, 0, Math.PI * 2);
-                ctx.arc(a.cx + a.r * 0.14, a.cy, a.r * 0.84, 0, Math.PI * 2);
-                ctx.fill();
-
-                // 光澤反光
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-                ctx.beginPath();
-                ctx.ellipse(a.cx - a.r * 0.32, a.cy - a.r * 0.24, a.r * 0.15, a.r * 0.3, 0.3, 0, Math.PI * 2);
-                ctx.fill();
-
-                return {
+                return makeObjectRecord({
                     id: cryptoRandomId(),
-                    ymin: ((a.cy - a.r * 1.08) / 680) * 1000,
-                    xmin: ((a.cx - a.r * 1.02) / 960) * 1000,
-                    ymax: ((a.cy + a.r * 0.98) / 680) * 1000,
-                    xmax: ((a.cx + a.r * 1.02) / 960) * 1000,
+                    cx: (a.cx / 960) * 1000,
+                    cy: (a.cy / 680) * 1000,
+                    w: ((a.r * 2.04) / 960) * 1000,
+                    h: ((a.r * 2.06) / 680) * 1000,
                     name: '生果'
-                };
+                });
             });
 
-            openPhotoMode(canvas.toDataURL('image/png'), presetBoxes);
+            openPhotoMode(canvas.toDataURL('image/png'), presetBoxes, '生果');
         }
 
-        async function openPhotoMode(dataUrl, presetObjects) {
+        async function openPhotoMode(dataUrl, presetObjects, presetCategory = '') {
             state.currentPhotoDataUrl = dataUrl;
+            state.targetCategory = presetCategory || '';
             state.editMode = false;
             state.isPlaying = false;
             state.currentStep = 0;
@@ -1075,11 +1454,12 @@
             stopStepTimer();
             updateEditButtonUI();
             updatePlayButtonUI();
-            hideSpotlight();
+            hideFocusHalo();
             el.markersLayer.innerHTML = '';
             el.dotStrip.innerHTML = '';
             el.photoCurrentNum.textContent = '0';
             el.photoSlashTotal.textContent = '/ 0';
+            updateCategoryTagUI();
 
             el.capturedImage.src = dataUrl;
             switchScreen('photo');
@@ -1090,25 +1470,37 @@
                 return;
             }
 
-            // 開始分析相片中的物件
+            // 開始分析相片中的同類目標物件
             state.analyzing = true;
             el.analyzingOverlay.classList.remove('hidden');
 
-            let detected = await analyzeWithGemini(dataUrl);
-            if (!detected || detected.length === 0) {
-                // 後備：改用本地 COCO-SSD 模型偵測
-                detected = await analyzeWithCocoFallback(dataUrl);
+            let result = await analyzeWithGemini(dataUrl);
+            if (!result || !result.objects || result.objects.length === 0) {
+                // 後備：改用本地 COCO-SSD + 同類篩選 + 緊貼切分演算法
+                result = await analyzeWithCocoFallback(dataUrl);
             }
 
-            state.objects = sortObjectsReadingOrder(deduplicateBoxes(detected || []));
+            state.targetCategory = result?.targetCategory || '';
+            state.objects = sortObjectsReadingOrder(deduplicateObjects(result?.objects || []));
             state.analyzing = false;
             el.analyzingOverlay.classList.add('hidden');
+            updateCategoryTagUI();
             finishAnalysis();
+        }
+
+        function updateCategoryTagUI() {
+            if (state.targetCategory) {
+                el.photoCategoryTag.textContent = state.targetCategory;
+                el.photoCategoryTag.classList.remove('hidden');
+            } else {
+                el.photoCategoryTag.classList.add('hidden');
+            }
         }
 
         function finishAnalysis() {
             const total = state.objects.length;
             el.photoSlashTotal.textContent = `/ ${total}`;
+            updatePhotoBadgeSizeVar();
             renderDotStrip();
 
             if (total > 0) {
@@ -1122,7 +1514,7 @@
         }
 
         /* =====================================================================
-         * 7. Gemini Vision 精準物件計數 (支援積木、波子、文具等任意物件)
+         * 7. Gemini Vision 精準同類物件計數 (排除雜物、分離緊貼物件、直接輸出中心點)
          * ===================================================================== */
         async function analyzeWithGemini(dataUrl) {
             const base64Data = dataUrl.split(',')[1];
@@ -1134,13 +1526,19 @@
             const payload = {
                 systemInstruction: {
                     parts: [{
-                        text: "You are a precise object-counting assistant for a Hong Kong children's learning app. Detect every single individual discrete foreground object that a teacher would count with a student (e.g. blocks, fruits, pencils, cups, toys, coins, candies, books, bottles, erasers). Do NOT count the background wall, table surface, floor, or duplicate the same object. Return tight bounding boxes [ymin, xmin, ymax, xmax] normalized from 0 to 1000."
+                        text: [
+                            "You are a precision object-counting engine for a Hong Kong learning app that counts ONLY ONE SINGLE CATEGORY of identical or same-type foreground objects.",
+                            "Follow these strict rules:",
+                            "1. CATEGORY FILTERING: First identify the ONE dominant foreground group of same-type countable objects the student is focusing on (e.g., apples, blocks, coins, pencils, cups, candies, bottle caps, marbles, erasers, toys). COMPLETELY IGNORE all unrelated background objects, clutter, table surfaces, hands, walls, trays, stationery holders, or stray single items of a different type.",
+                            "2. TOUCHING / CLOSELY-PACKED SEPARATION: Look very carefully at clusters where same-type objects touch, sit side-by-side, or slightly overlap. NEVER merge two or more touching objects into one marker. Trace individual edges, highlights, tops, rims, and shadow creases to count every single distinct piece separately.",
+                            "3. CENTER POINTS ONLY: For each individual object belonging to that targetCategory, return its exact visual center coordinate center: [cy, cx] normalized from 0 to 1000, and its approximate diameter size normalized from 0 to 1000. Do NOT duplicate the same object."
+                        ].join("\n")
                     }]
                 },
                 contents: [{
                     role: 'user',
                     parts: [
-                        { text: "請找出相片入面前景每一件獨立可以數的物件，並列出它們各自的 box_2d 座標。" },
+                        { text: "請先鎖定相片前景最主要嘅單一「同類物件」，完全篩走其他唔同類嘅雜物；再仔細分開貼得近或接觸緊嘅每一件獨立物件，列出每件物件正中心點座標。" },
                         { inlineData: { mimeType, data: base64Data } }
                     ]
                 }],
@@ -1149,26 +1547,30 @@
                     responseSchema: {
                         type: "OBJECT",
                         properties: {
+                            targetCategory: {
+                                type: "STRING",
+                                description: "Short Traditional Chinese name of the single dominant category being counted"
+                            },
                             objects: {
                                 type: "ARRAY",
                                 items: {
                                     type: "OBJECT",
                                     properties: {
-                                        box_2d: {
+                                        center: {
                                             type: "ARRAY",
                                             items: { type: "INTEGER" },
-                                            description: "[ymin, xmin, ymax, xmax] normalized 0 to 1000"
+                                            description: "[cy, cx] exact visual center normalized 0 to 1000"
                                         },
-                                        name: {
-                                            type: "STRING",
-                                            description: "Short Traditional Chinese name"
+                                        size: {
+                                            type: "INTEGER",
+                                            description: "Approximate object diameter normalized 0 to 1000"
                                         }
                                     },
-                                    required: ["box_2d", "name"]
+                                    required: ["center"]
                                 }
                             }
                         },
-                        required: ["objects"]
+                        required: ["targetCategory", "objects"]
                     }
                 }
             };
@@ -1197,16 +1599,20 @@
                     const parsed = JSON.parse(text);
                     if (!Array.isArray(parsed.objects)) return null;
 
-                    return parsed.objects
-                        .filter(o => Array.isArray(o.box_2d) && o.box_2d.length === 4)
-                        .map(o => ({
-                            id: cryptoRandomId(),
-                            ymin: clamp(o.box_2d[0], 0, 1000),
-                            xmin: clamp(o.box_2d[1], 0, 1000),
-                            ymax: clamp(o.box_2d[2], 0, 1000),
-                            xmax: clamp(o.box_2d[3], 0, 1000),
-                            name: o.name || '物件'
-                        }));
+                    const targetCat = parsed.targetCategory || '';
+                    const objs = parsed.objects
+                        .filter(o => Array.isArray(o.center) && o.center.length === 2)
+                        .map(o => {
+                            const cy = clamp(o.center[0], 0, 1000);
+                            const cx = clamp(o.center[1], 0, 1000);
+                            const d = clamp(o.size || 85, 36, 260);
+                            return makeObjectRecord({
+                                cx, cy, w: d, h: d,
+                                name: targetCat || '物件'
+                            });
+                        });
+
+                    return { targetCategory: targetCat, objects: objs };
                 } catch (err) {
                     if (attempt < delays.length) {
                         await new Promise(r => setTimeout(r, delays[attempt]));
@@ -1223,27 +1629,18 @@
                 if (!state.cocoModel) {
                     await loadCocoModel();
                 }
-                if (!state.cocoModel) return [];
+                if (!state.cocoModel) return { targetCategory: '', objects: [] };
 
                 const img = await loadImageElement(dataUrl);
-                const preds = await state.cocoModel.detect(img, 30, 0.35);
-                const frameArea = img.width * img.height;
+                const preds = await state.cocoModel.detect(img, 35, 0.34);
+                const result = processDetectionsPipeline(img, img.width, img.height, preds, null);
 
-                return preds
-                    .filter(p => {
-                        const area = p.bbox[2] * p.bbox[3];
-                        return !(IGNORE_LARGE_CLASSES.has(p.class) && area / frameArea > 0.62);
-                    })
-                    .map(p => ({
-                        id: cryptoRandomId(),
-                        ymin: clamp((p.bbox[1] / img.height) * 1000, 0, 1000),
-                        xmin: clamp((p.bbox[0] / img.width) * 1000, 0, 1000),
-                        ymax: clamp(((p.bbox[1] + p.bbox[3]) / img.height) * 1000, 0, 1000),
-                        xmax: clamp(((p.bbox[0] + p.bbox[2]) / img.width) * 1000, 0, 1000),
-                        name: p.class
-                    }));
+                return {
+                    targetCategory: result.dominantLabel,
+                    objects: result.objects
+                };
             } catch (e) {
-                return [];
+                return { targetCategory: '', objects: [] };
             }
         }
 
@@ -1313,7 +1710,7 @@
             el.photoCurrentNum.textContent = '0';
             el.photoSlashTotal.textContent = `/ ${state.objects.length}`;
             el.markersLayer.innerHTML = '';
-            hideSpotlight();
+            hideFocusHalo();
             renderDotStrip();
             updatePlayButtonUI();
         }
@@ -1330,11 +1727,13 @@
             void el.photoCountBadge.offsetWidth;
             el.photoCountBadge.classList.add('animate-pop');
 
-            // 聚光燈滑動至目前物件
-            showSpotlightOnObject(obj);
+            // 圓形光暈移至目前物件中心 (無外框)
+            showFocusHaloOnObject(obj);
 
-            // 加入編號圓點標記
-            addMarkerBadge(obj, state.currentStep, idx);
+            // 移除上一個圓標的強調樣式並加入當前編號圓點標記
+            el.markersLayer.querySelectorAll('.count-badge-active').forEach(b => b.classList.remove('count-badge-active'));
+            const newBadge = addMarkerBadge(obj, state.currentStep, idx);
+            newBadge.classList.add('count-badge-active');
 
             // 點亮視覺數量圓點
             renderDotStrip();
@@ -1354,9 +1753,10 @@
             state.isPlaying = false;
             updatePlayButtonUI();
 
-            // 柔和淡出聚光燈，讓所有編號清楚展示
+            // 柔和淡出圓形光暈，讓所有編號清楚展示
             setTimeout(() => {
-                hideSpotlight();
+                hideFocusHalo();
+                el.markersLayer.querySelectorAll('.count-badge-active').forEach(b => b.classList.remove('count-badge-active'));
             }, 650);
 
             const total = state.objects.length;
@@ -1365,38 +1765,51 @@
             launchConfetti();
         }
 
-        function showSpotlightOnObject(obj) {
-            const padX = Math.max(12, (obj.xmax - obj.xmin) * 0.08);
-            const padY = Math.max(12, (obj.ymax - obj.ymin) * 0.08);
-            const left = clamp(obj.xmin - padX, 0, 960) / 10;
-            const top = clamp(obj.ymin - padY, 0, 960) / 10;
-            const right = clamp(obj.xmax + padX, 40, 1000) / 10;
-            const bottom = clamp(obj.ymax + padY, 40, 1000) / 10;
+        // 依物件中心點間距動態調整圓標大小，避免物件貼太近時重疊
+        function updatePhotoBadgeSizeVar() {
+            const rect = el.photoStage.getBoundingClientRect();
+            const stageW = rect.width || 600;
+            const stageH = rect.height || 400;
+            let minDistPx = Infinity;
 
-            el.spotlightRing.style.left = `${left}%`;
-            el.spotlightRing.style.top = `${top}%`;
-            el.spotlightRing.style.width = `${Math.max(5, right - left)}%`;
-            el.spotlightRing.style.height = `${Math.max(5, bottom - top)}%`;
-            el.spotlightRing.style.opacity = '1';
+            for (let i = 0; i < state.objects.length; i++) {
+                for (let j = i + 1; j < state.objects.length; j++) {
+                    const dx = ((state.objects[i].cx - state.objects[j].cx) / 1000) * stageW;
+                    const dy = ((state.objects[i].cy - state.objects[j].cy) / 1000) * stageH;
+                    const d = Math.hypot(dx, dy);
+                    if (d < minDistPx) minDistPx = d;
+                }
+            }
+            const defaultSize = window.innerWidth >= 640 ? 50 : 42;
+            const badgePx = Number.isFinite(minDistPx) ? clamp(minDistPx * 0.78, 28, defaultSize) : defaultSize;
+            el.markersLayer.style.setProperty('--badge-size', `${Math.round(badgePx)}px`);
+            el.focusHalo.dataset.size = String(Math.round(badgePx * 1.65));
         }
 
-        function hideSpotlight() {
-            el.spotlightRing.style.opacity = '0';
+        function showFocusHaloOnObject(obj) {
+            const haloPx = Number(el.focusHalo.dataset.size) || 76;
+            el.focusHalo.style.left = `${obj.cx / 10}%`;
+            el.focusHalo.style.top = `${obj.cy / 10}%`;
+            el.focusHalo.style.width = `${haloPx}px`;
+            el.focusHalo.style.height = `${haloPx}px`;
+            el.focusHalo.style.opacity = '1';
+        }
+
+        function hideFocusHalo() {
+            el.focusHalo.style.opacity = '0';
         }
 
         function addMarkerBadge(obj, num, idx) {
-            const cx = (obj.xmin + obj.xmax) / 20; // %
-            const cy = (obj.ymin + obj.ymax) / 20; // %
             const color = COLORS[idx % COLORS.length];
 
             const badge = document.createElement('button');
             badge.type = 'button';
             badge.dataset.id = obj.id;
             badge.dataset.num = String(num);
-            badge.style.left = `${cx}%`;
-            badge.style.top = `${cy}%`;
+            badge.style.left = `${obj.cx / 10}%`;
+            badge.style.top = `${obj.cy / 10}%`;
             badge.style.backgroundColor = color;
-            badge.className = 'badge-bounce absolute w-11 h-11 sm:w-14 sm:h-14 rounded-full border-4 border-white shadow-[0_6px_16px_rgba(0,0,0,0.35)] flex items-center justify-center font-num text-xl sm:text-2xl font-bold text-white z-30 focus:outline-none active:scale-90 transition-transform';
+            badge.className = 'count-badge badge-bounce absolute rounded-full border-4 border-white shadow-[0_6px_16px_rgba(0,0,0,0.35)] flex items-center justify-center font-num font-bold text-white z-30 focus:outline-none active:scale-90 transition-transform';
             badge.textContent = String(num);
 
             // 點擊編號圓點互動：一般模式讀出數字；加減模式移除該標記
@@ -1411,18 +1824,20 @@
                     badge.classList.add('badge-bounce');
                     playCountChime(num);
                     speakText(numberToChinese(num));
-                    showSpotlightOnObject(obj);
+                    showFocusHaloOnObject(obj);
                     setTimeout(() => {
-                        if (!state.isPlaying) hideSpotlight();
+                        if (!state.isPlaying) hideFocusHalo();
                     }, 900);
                 }
             });
 
             el.markersLayer.appendChild(badge);
+            return badge;
         }
 
         function renderAllCurrentMarkers() {
             el.markersLayer.innerHTML = '';
+            updatePhotoBadgeSizeVar();
             const countToShow = state.editMode ? state.objects.length : state.currentStep;
             for (let i = 0; i < countToShow; i++) {
                 if (state.objects[i]) {
@@ -1439,21 +1854,17 @@
             el.photoSlashTotal.textContent = `/ ${state.objects.length}`;
             renderAllCurrentMarkers();
             renderDotStrip();
-            hideSpotlight();
+            hideFocusHalo();
         }
 
         function addObjectAtPoint(clientX, clientY) {
             const rect = el.photoStage.getBoundingClientRect();
             const nx = clamp(((clientX - rect.left) / rect.width) * 1000, 30, 970);
             const ny = clamp(((clientY - rect.top) / rect.height) * 1000, 30, 970);
-            const newObj = {
-                id: cryptoRandomId(),
-                xmin: clamp(nx - 45, 0, 1000),
-                xmax: clamp(nx + 45, 0, 1000),
-                ymin: clamp(ny - 45, 0, 1000),
-                ymax: clamp(ny + 45, 0, 1000),
-                name: '物件'
-            };
+            const newObj = makeObjectRecord({
+                cx: nx, cy: ny, w: 90, h: 90,
+                name: state.targetCategory || '物件'
+            });
             state.objects.push(newObj);
             state.objects = sortObjectsReadingOrder(state.objects);
             state.currentStep = state.objects.length;
@@ -1569,6 +1980,10 @@
         el.flipCameraBtn.addEventListener('click', async () => {
             state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
             state.smoothedBoxes = [];
+            state.liveDisplayMarkers = [];
+            state.lockedClass = null;
+            state.lockedLabel = '';
+            state.emptyDetectFrames = 0;
             state.stableCount = 0;
             updateLiveCountUI(0);
             await startCamera();
@@ -1653,7 +2068,7 @@
             state.editMode = !state.editMode;
             updateEditButtonUI();
             if (state.editMode) {
-                hideSpotlight();
+                hideFocusHalo();
                 state.currentStep = state.objects.length;
                 el.photoCurrentNum.textContent = String(state.currentStep);
                 renderAllCurrentMarkers();
@@ -1676,12 +2091,12 @@
             } else if (state.mode === 'live') {
                 startLiveLoop();
             }
-        });
-
-        // 平板旋轉畫面時自動更新即時偵測畫布尺寸
+        // 平板旋轉畫面時自動更新即時偵測畫布與圓標尺寸
         window.addEventListener('resize', () => {
             if (state.mode === 'live') {
                 renderLiveOverlay();
+            } else if (state.mode === 'photo') {
+                updatePhotoBadgeSizeVar();
             }
         });
 
