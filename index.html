@@ -522,21 +522,33 @@
             { label: '快', ms: 480 }
         ];
         var ALGO_MODES = [
-            { id: 'auto', title: '自動', desc: '輪廓主力 + 淨色及 AI 互補' },
+            { id: 'auto', title: '自動', desc: '輪廓主力 + 淨色及已載入 AI 互補' },
+            { id: 'dfine365', title: 'AI 365 (識筆)', desc: '開源 D-FINE Objects365 · 約11MB · 識筆/間尺/擦膠' },
             { id: 'contour', title: '輪廓', desc: '適合筆、文具、斜放、木紋枱' },
             { id: 'plain', title: '淨色', desc: '適合白紙或淨色枱面、多色同類' },
-            { id: 'coco', title: 'AI', desc: '本地模型辨識日常物件 (蘋果/杯/書)' }
+            { id: 'coco', title: 'AI 80', desc: '本地 COCO-SSD 辨識日常物件 (蘋果/杯/書)' }
         ];
 
         var COCO_LABELS_ZH = {
             apple: '蘋果', orange: '橙', banana: '香蕉', cup: '杯', bottle: '樽',
-            bowl: '碗', book: '書', cell_phone: '手機', 'cell phone': '手機',
+            bowl: '碗', 'bowl/basin': '碗', plate: '碟', book: '書',
+            cell_phone: '手機', 'cell phone': '手機',
             mouse: '滑鼠', keyboard: '鍵盤', remote: '遙控', scissors: '剪刀',
-            spoon: '匙羹', fork: '叉', knife: '刀', chair: '椅', potted_plant: '盆栽',
-            'potted plant': '盆栽', vase: '花瓶', clock: '鐘', donut: '冬甩',
-            cake: '蛋糕', sandwich: '三文治', carrot: '蘿蔔', broccoli: '西蘭花',
-            sports_ball: '波', 'sports ball': '波', teddy_bear: '熊仔', 'teddy bear': '熊仔',
-            backpack: '書包', handbag: '手袋', umbrella: '雨傘', person: '人'
+            spoon: '匙羹', fork: '叉', knife: '刀', chair: '椅', desk: '枱',
+            potted_plant: '盆栽', 'potted plant': '盆栽', vase: '花瓶', clock: '鐘',
+            donut: '冬甩', cake: '蛋糕', sandwich: '三文治', carrot: '蘿蔔',
+            broccoli: '西蘭花', sports_ball: '波', 'sports ball': '波',
+            teddy_bear: '熊仔', 'teddy bear': '熊仔',
+            backpack: '書包', handbag: '手袋', 'handbag/satchel': '手袋',
+            umbrella: '雨傘', person: '人',
+            // Objects365 (D-FINE 365) 常見課堂與日常物件
+            'pen/pencil': '筆', pen: '筆', pencil: '筆', marker: '嘜頭筆',
+            eraser: '擦膠', 'board eraser': '黑板擦',
+            'tape measure/ruler': '間尺', ruler: '間尺', tape: '膠紙',
+            stapler: '釘書機', brush: '畫筆/刷', 'storage box': '收納盒',
+            lamp: '燈', glasses: '眼鏡', hat: '帽', flower: '花',
+            sneakers: '波鞋', pillow: '枕頭', candy: '糖果', cookies: '曲奇',
+            watch: '手錶', toy: '玩具', key: '鎖匙', coin: '硬幣'
         };
 
         var state = {
@@ -547,6 +559,15 @@
             modelLoading: false,
             modelLoadAttempts: 0,
             lastModelLoadTry: 0,
+            // D-FINE Small Objects365 (Transformers.js) 狀態
+            dfinePipeline: null,
+            dfineLib: null,
+            dfineLoading: false,
+            dfineLoadPromise: null,
+            dfineLoadFailed: false,
+            dfineProgressText: '',
+            dfineLastPct: -1,
+            dfineProgressListener: null,
             soundEnabled: true,
             algoMode: 'auto',
             showDebugMask: false,
@@ -607,8 +628,8 @@
         var workCtx = workCanvas.getContext('2d');
         var debugOffCanvas = document.createElement('canvas');
         var debugOffCtx = debugOffCanvas.getContext('2d');
-
-        // 快取所有 DOM 元素
+        var dfineInputCanvas = document.createElement('canvas');
+        var dfineInputCtx = dfineInputCanvas.getContext('2d');
         var el = {
             welcomeView: document.getElementById('welcomeView'),
             liveView: document.getElementById('liveView'),
@@ -743,7 +764,9 @@
 
         function translateCocoClass(cls) {
             if (!cls) return '物件';
-            return COCO_LABELS_ZH[cls] || cls;
+            var raw = String(cls);
+            var low = raw.toLowerCase();
+            return COCO_LABELS_ZH[raw] || COCO_LABELS_ZH[low] || raw;
         }
 
         function makeObjectRecord(raw) {
@@ -844,7 +867,15 @@
                         var iou = inter / (a1 + a2 - inter);
                         var contain = inter / Math.min(a1, a2);
                         var minAvg = Math.min((cand.w + k.w) / 2, (cand.h + k.h) / 2);
-                        if (dist < minAvg * 0.36 || iou > 0.52 || contain > 0.68) {
+                        var cLow = String(cand.cls || k.cls || '').toLowerCase();
+                        // 保護並排或斜放嘅幼長文具 (筆/間尺) 唔會因為外框重疊而被誤當重複刪除
+                        var isThin = (cLow === 'pen/pencil' || cLow === 'marker' || cLow === 'brush' || cLow === 'tape measure/ruler');
+                        if (isThin) {
+                            if (dist < Math.max(18, minAvg * 0.20) || iou > 0.65 || contain > 0.82) {
+                                dup = true;
+                                break;
+                            }
+                        } else if (dist < minAvg * 0.36 || iou > 0.52 || contain > 0.68) {
                             dup = true;
                             break;
                         }
@@ -2031,56 +2062,172 @@
                 });
         }
 
-        function detectWithCocoTiled(img) {
-            if (!state.cocoModel) return Promise.resolve([]);
-            var iw = img.naturalWidth || img.width;
-            var ih = img.naturalHeight || img.height;
-            var merged = [];
-            return state.cocoModel.detect(img, 30, 0.44).then(function (fullPreds) {
-                for (var i = 0; i < fullPreds.length; i++) merged.push(fullPreds[i]);
-                if (Math.max(iw, ih) < 420) return merged;
+        /* -----------------------------------------------------------------
+         * 7B. 演算法四：D-FINE Small Objects365 (365 類，原生識筆/間尺/擦膠)
+         *     透過 Hugging Face Transformers.js (ONNX q8，約 11.3 MB) 離線快取運行
+         * ----------------------------------------------------------------- */
+        function loadDfine365Model(force, onProgress) {
+            if (onProgress) state.dfineProgressListener = onProgress;
+            if (state.dfinePipeline) return Promise.resolve(state.dfinePipeline);
+            if (state.dfineLoadPromise) return state.dfineLoadPromise;
+            if (state.dfineLoadFailed && !force) return Promise.resolve(null);
 
-                var tileW = Math.round(iw * 0.6);
-                var tileH = Math.round(ih * 0.6);
-                var offsets = [[0, 0], [iw - tileW, 0], [0, ih - tileH], [iw - tileW, ih - tileH]];
-                var tileCanvas = document.createElement('canvas');
-                tileCanvas.width = tileW;
-                tileCanvas.height = tileH;
-                var tctx = tileCanvas.getContext('2d');
+            state.dfineLoading = true;
+            state.dfineLoadFailed = false;
+            state.dfineLastPct = -1;
+            state.dfineProgressText = '下載 AI 365...';
+            if (state.dfineProgressListener) {
+                try { state.dfineProgressListener(state.dfineProgressText); } catch (e) {}
+            }
 
+            state.dfineLoadPromise = import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5')
+                .then(function (mod) {
+                    state.dfineLib = mod;
+                    if (mod.env) {
+                        mod.env.allowLocalModels = false;
+                        mod.env.useBrowserCache = true;
+                        // GitHub Pages 無 COOP/COEP 標頭，固定單執行緒 WASM 避免 SharedArrayBuffer 錯誤
+                        if (mod.env.backends && mod.env.backends.onnx && mod.env.backends.onnx.wasm) {
+                            mod.env.backends.onnx.wasm.numThreads = 1;
+                        }
+                    }
+                    return mod.pipeline('object-detection', 'onnx-community/dfine_s_obj365-ONNX', {
+                        dtype: 'q8',
+                        progress_callback: function (info) {
+                            if (!info) return;
+                            try {
+                                if (info.status === 'progress' && typeof info.progress === 'number') {
+                                    var pct = clamp(Math.round(info.progress), 0, 100);
+                                    if (pct !== state.dfineLastPct) {
+                                        state.dfineLastPct = pct;
+                                        state.dfineProgressText = '下載 AI 365：' + pct + '%';
+                                        if (state.dfineProgressListener) state.dfineProgressListener(state.dfineProgressText);
+                                    }
+                                } else if (info.status === 'ready') {
+                                    state.dfineProgressText = 'AI 365 就緒';
+                                    if (state.dfineProgressListener) state.dfineProgressListener(state.dfineProgressText);
+                                }
+                            } catch (cbErr) {}
+                        }
+                    });
+                })
+                .then(function (detector) {
+                    state.dfinePipeline = detector;
+                    state.dfineLoading = false;
+                    state.dfineLoadPromise = null;
+                    state.dfineProgressText = '';
+                    return detector;
+                })
+                .catch(function () {
+                    state.dfinePipeline = null;
+                    state.dfineLoading = false;
+                    state.dfineLoadPromise = null;
+                    state.dfineLoadFailed = true;
+                    state.dfineProgressText = '';
+                    return null;
+                });
+
+            return state.dfineLoadPromise;
+        }
+
+        function runDfineSingleRegion(sourceEl, sx, sy, sw, sh, maxDim, threshold) {
+            if (!state.dfinePipeline || !state.dfineLib || !state.dfineLib.RawImage) {
+                return Promise.resolve([]);
+            }
+            var scale = Math.min(1, maxDim / Math.max(sw, sh));
+            var tw = Math.max(32, Math.round(sw * scale));
+            var th = Math.max(32, Math.round(sh * scale));
+            if (dfineInputCanvas.width !== tw || dfineInputCanvas.height !== th) {
+                dfineInputCanvas.width = tw;
+                dfineInputCanvas.height = th;
+            }
+            dfineInputCtx.clearRect(0, 0, tw, th);
+            dfineInputCtx.drawImage(sourceEl, sx, sy, sw, sh, 0, 0, tw, th);
+
+            return Promise.resolve(state.dfineLib.RawImage.fromCanvas(dfineInputCanvas))
+                .then(function (rawImg) {
+                    return state.dfinePipeline(rawImg, {
+                        threshold: threshold,
+                        percentage: true
+                    });
+                })
+                .then(function (items) {
+                    var out = [];
+                    if (!Array.isArray(items)) return out;
+                    for (var i = 0; i < items.length; i++) {
+                        var it = items[i];
+                        if (!it || !it.box) continue;
+                        var b = it.box;
+                        var rx1 = b.xmin, ry1 = b.ymin, rx2 = b.xmax, ry2 = b.ymax;
+                        // 防禦性處理：若回傳像素座標而非 0..1 比例則先正規化
+                        if (rx2 > 1.5 || ry2 > 1.5) {
+                            rx1 /= tw;
+                            rx2 /= tw;
+                            ry1 /= th;
+                            ry2 /= th;
+                        }
+                        var bx = sx + clamp(rx1, 0, 1) * sw;
+                        var by = sy + clamp(ry1, 0, 1) * sh;
+                        var bw = clamp(rx2 - rx1, 0, 1) * sw;
+                        var bh = clamp(ry2 - ry1, 0, 1) * sh;
+                        if (bw <= 2 || bh <= 2) continue;
+                        out.push({
+                            class: String(it.label || ''),
+                            score: def(it.score, 0),
+                            bbox: [bx, by, bw, bh]
+                        });
+                    }
+                    return out;
+                })
+                .catch(function () {
+                    return [];
+                });
+        }
+
+        function detectWithDfine365(sourceEl, srcW, srcH, options) {
+            var opts = options || {};
+            var maxDim = opts.maxDim || 768;
+            var threshold = def(opts.threshold, 0.26);
+            var allowTiling = !!opts.allowTiling;
+
+            return runDfineSingleRegion(sourceEl, 0, 0, srcW, srcH, maxDim, threshold).then(function (fullPreds) {
+                var merged = fullPreds.slice();
+                if (!allowTiling || Math.max(srcW, srcH) < 640) return merged;
+
+                var fullCheck = processDetectionsPipeline(srcW, srcH, merged, null, {
+                    requireRepeating: true,
+                    allowSingleFallback: false,
+                    minScore: threshold
+                });
+                // 若整張圖已搵到 >= 2 件重複物件就直接返回，節省平板推論時間
+                if (fullCheck.objects.length >= 2) return merged;
+
+                var tileW = Math.round(srcW * 0.62);
+                var tileH = Math.round(srcH * 0.62);
+                var offsets = [
+                    [0, 0],
+                    [srcW - tileW, 0],
+                    [0, srcH - tileH],
+                    [srcW - tileW, srcH - tileH]
+                ];
                 var chain = Promise.resolve();
                 offsets.forEach(function (off) {
                     chain = chain.then(function () {
-                        tctx.clearRect(0, 0, tileW, tileH);
-                        tctx.drawImage(img, off[0], off[1], tileW, tileH, 0, 0, tileW, tileH);
-                        return state.cocoModel.detect(tileCanvas, 20, 0.48).then(function (tPreds) {
-                            for (var k = 0; k < tPreds.length; k++) {
-                                var p = tPreds[k];
-                                var bx = p.bbox[0], by = p.bbox[1], bw = p.bbox[2], bh = p.bbox[3];
-                                if (off[0] > 0 && bx < 8) continue;
-                                if (off[1] > 0 && by < 8) continue;
-                                if (off[0] + tileW < iw && bx + bw > tileW - 8) continue;
-                                if (off[1] + tileH < ih && by + bh > tileH - 8) continue;
-                                merged.push({
-                                    class: p.class,
-                                    score: p.score,
-                                    bbox: [bx + off[0], by + off[1], bw, bh]
-                                });
-                            }
-                        });
+                        return runDfineSingleRegion(sourceEl, off[0], off[1], tileW, tileH, 640, Math.min(0.32, threshold + 0.04))
+                            .then(function (tPreds) {
+                                for (var k = 0; k < tPreds.length; k++) {
+                                    var p = tPreds[k];
+                                    var bx = p.bbox[0], by = p.bbox[1], bw = p.bbox[2], bh = p.bbox[3];
+                                    if (off[0] > 0 && bx < off[0] + 10) continue;
+                                    if (off[1] > 0 && by < off[1] + 10) continue;
+                                    if (off[0] + tileW < srcW && bx + bw > off[0] + tileW - 10) continue;
+                                    if (off[1] + tileH < srcH && by + bh > off[1] + tileH - 10) continue;
+                                    merged.push(p);
+                                }
+                            });
                     });
                 });
-                return chain.then(function () {
-                    tileCanvas.width = 0;
-                    tileCanvas.height = 0;
-                    return merged;
-                }, function () {
-                    tileCanvas.width = 0;
-                    tileCanvas.height = 0;
-                    return merged;
-                });
-            }).catch(function () {
-                return merged;
+                return chain.then(function () { return merged; });
             });
         }
 
@@ -2094,12 +2241,14 @@
             for (var i = 0; i < rawPreds.length; i++) {
                 var p = rawPreds[i];
                 if (!p || p.score < minScore || !p.bbox) continue;
-                var cls = p.class;
-                // 除非畫面只有人物，否則先過濾手持手機嘅人物干擾
+                var cls = String(p.class || '');
+                var clsLower = cls.toLowerCase();
+                // 過濾大型背景人物或成張枱面干擾
                 var bw = p.bbox[2], bh = p.bbox[3];
-                if (cls === 'person' && bw * bh > srcW * srcH * 0.35) continue;
+                if (clsLower === 'person' && bw * bh > srcW * srcH * 0.35) continue;
+                if ((clsLower === 'desk' || clsLower === 'table' || clsLower === 'dining table') && bw * bh > srcW * srcH * 0.42) continue;
                 var rec = makeObjectRecord({
-                    cls: cls,
+                    cls: clsLower,
                     score: p.score,
                     xmin: (p.bbox[0] / srcW) * 1000,
                     ymin: (p.bbox[1] / srcH) * 1000,
@@ -2107,8 +2256,8 @@
                     ymax: ((p.bbox[1] + bh) / srcH) * 1000,
                     name: translateCocoClass(cls)
                 });
-                if (!byClass[cls]) byClass[cls] = [];
-                byClass[cls].push(rec);
+                if (!byClass[clsLower]) byClass[clsLower] = [];
+                byClass[clsLower].push(rec);
             }
 
             var groups = [];
@@ -2128,7 +2277,7 @@
                 var scoreSum = 0;
                 for (var f = 0; f < filtered.length; f++) scoreSum += filtered[f].score;
                 var avgScore = scoreSum / filtered.length;
-                var prefBoost = (preferredClass && preferredClass === cName) ? 1.25 : 1.0;
+                var prefBoost = (preferredClass && preferredClass.toLowerCase() === cName) ? 1.25 : 1.0;
                 var personPenalty = (cName === 'person') ? 0.55 : 1.0;
                 groups.push({
                     cls: cName,
@@ -2525,6 +2674,13 @@
                     el.algoModal.classList.add('hidden');
                     setModelStatus('ready', mode.title, false);
                     if (mode.id === 'coco' && !state.cocoModel) loadCocoModel(true);
+                    if (mode.id === 'dfine365' && !state.dfinePipeline) {
+                        showToast('下載 AI 365（約 11MB，首次需時）', 2400);
+                        loadDfine365Model(true, function (txt) {
+                            if (state.mode === 'live') setModelStatus('loading', txt, false);
+                            else if (state.analyzing && state.mode === 'photo') el.analyzingText.textContent = txt;
+                        });
+                    }
                     if (state.mode === 'photo' && state.currentPhotoDataUrl) {
                         openPhotoMode(state.currentPhotoDataUrl, null);
                     }
@@ -2821,6 +2977,51 @@
                         } else if (state.algoMode === 'plain') {
                             var plRes = detectOnPlainBackground(el.video, vw, vh, { maxDim: 240, updateDebug: state.showDebugMask });
                             finishFrame(plRes.objects, plRes.isPlain ? '淨色背景' : '非淨色', false);
+                        } else if (state.algoMode === 'dfine365') {
+                            clearDebugMask();
+                            if (state.dfinePipeline) {
+                                detectWithDfine365(el.video, vw, vh, {
+                                    maxDim: 640,
+                                    threshold: 0.28,
+                                    allowTiling: false
+                                }).then(function (raw) {
+                                    var res = processDetectionsPipeline(vw, vh, raw, state.lockedClass, {
+                                        requireRepeating: true,
+                                        allowSingleFallback: state.emptyDetectFrames >= 2,
+                                        minScore: 0.28
+                                    });
+                                    var elapsed = performance.now() - t0;
+                                    // CPU WASM 推論較重，放寬即時幀間隔確保畫面流暢唔卡頓
+                                    state.adaptiveLiveInterval = clamp(Math.round(elapsed * 1.4), 260, 1400);
+                                    if (res.objects.length > 0) {
+                                        state.lockedClass = res.dominantClass;
+                                        state.lockedLabel = res.dominantLabel;
+                                        state.emptyDetectFrames = 0;
+                                        updateLiveTracks(res.objects);
+                                        setModelStatus('ready', '365 · ' + res.dominantLabel, false);
+                                    } else {
+                                        state.emptyDetectFrames++;
+                                        if (state.emptyDetectFrames >= 5) {
+                                            state.lockedClass = null;
+                                            state.lockedLabel = '';
+                                        }
+                                        updateLiveTracks([]);
+                                        setModelStatus('ready', '365 · 對準物件', false);
+                                    }
+                                    state.isDetectingLive = false;
+                                }).catch(function () {
+                                    state.isDetectingLive = false;
+                                });
+                            } else {
+                                if (!state.dfineLoading && !state.dfineLoadFailed) {
+                                    loadDfine365Model(false, function (txt) {
+                                        if (state.mode === 'live') setModelStatus('loading', txt, false);
+                                    });
+                                }
+                                setModelStatus(state.dfineLoadFailed ? 'ready' : 'loading',
+                                    state.dfineLoadFailed ? 'AI 365 未就緒' : (state.dfineProgressText || '載入 AI 365'), false);
+                                state.isDetectingLive = false;
+                            }
                         } else if (state.algoMode === 'coco') {
                             clearDebugMask();
                             if (state.cocoModel) {
@@ -3121,6 +3322,30 @@
                     };
                 }
 
+                if (state.algoMode === 'dfine365') {
+                    clearDebugMask();
+                    return loadDfine365Model(true, function (txt) {
+                        if (state.analyzing && state.mode === 'photo') el.analyzingText.textContent = txt;
+                    }).then(function (detector) {
+                        if (!detector) return { targetCategory: 'AI 365 未就緒', objects: [], groups: [] };
+                        el.analyzingText.textContent = 'AI 365 搵緊物件...';
+                        return detectWithDfine365(img, iw, ih, {
+                            maxDim: 800,
+                            threshold: 0.26,
+                            allowTiling: true
+                        }).then(function (preds) {
+                            var r = processDetectionsPipeline(iw, ih, preds, null, {
+                                requireRepeating: true,
+                                allowSingleFallback: true,
+                                minScore: 0.26
+                            });
+                            return { targetCategory: r.dominantLabel || '', objects: r.objects, groups: r.groups };
+                        });
+                    }).catch(function () {
+                        return { targetCategory: 'AI 365 錯誤', objects: [], groups: [] };
+                    });
+                }
+
                 if (state.algoMode === 'coco') {
                     clearDebugMask();
                     return loadCocoModel(true).then(function (model) {
@@ -3188,6 +3413,29 @@
                         });
                     })
                     .catch(function () { return best; })
+                    .then(function (finalBest) {
+                        // 若已下載過 AI 365 模型，自動模式相片亦會借用佢加強識筆
+                        if (!state.dfinePipeline) return finalBest;
+                        return detectWithDfine365(img, iw, ih, {
+                            maxDim: 768,
+                            threshold: 0.28,
+                            allowTiling: true
+                        }).then(function (preds) {
+                            var dfRes = processDetectionsPipeline(iw, ih, preds, null, {
+                                requireRepeating: true,
+                                allowSingleFallback: false,
+                                minScore: 0.28
+                            });
+                            if (dfRes.objects.length >= 2 && (finalBest.objects.length < 2 || dfRes.objects.length >= finalBest.objects.length)) {
+                                return {
+                                    targetCategory: dfRes.dominantLabel,
+                                    objects: dfRes.objects,
+                                    groups: dfRes.groups
+                                };
+                            }
+                            return finalBest;
+                        }).catch(function () { return finalBest; });
+                    })
                     .then(function (finalBest) {
                         if (finalBest.objects.length < 2 && state.learnedProfiles.length > 0) {
                             for (var p = 0; p < state.learnedProfiles.length; p++) {
@@ -3351,7 +3599,7 @@
             renderPhotoMarkers();
             updatePhotoCounterUI();
             if (state.objects.length === 0) {
-                showToast('搵唔到物件，可試切換演算法或按「±」手動加點', 2600);
+                showToast('搵唔到物件，可切換「AI 365 (識筆)」或按「±」手動加點', 2800);
             } else {
                 clearTimeout(state.autoStartTimer);
                 state.autoStartTimer = setTimeout(function () {
