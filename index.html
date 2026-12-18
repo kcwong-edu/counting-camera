@@ -314,7 +314,7 @@
             <div id="photoCountBadge" class="px-6 py-1.5 rounded-full bg-amber-400 border-4 border-white shadow-[0_6px_20px_rgba(0,0,0,0.3)] flex items-baseline gap-1.5">
                 <span id="photoCurrentNum" class="font-num text-4xl sm:text-5xl font-bold text-slate-900 leading-none">0</span>
                 <span id="photoSlashTotal" class="font-num text-xl sm:text-2xl font-bold text-slate-700/80 leading-none">/ 0</span>
-                <span id="photoCategoryTag" class="hidden ml-1 px-2.5 py-0.5 rounded-full bg-white/75 text-slate-800 text-xs sm:text-sm font-black self-center"></span>
+                <button id="photoCategoryTag" type="button" class="hidden ml-1 px-2.5 py-0.5 rounded-full bg-white/80 hover:bg-white text-slate-800 text-xs sm:text-sm font-black self-center transition-colors"></button>
             </div>
 
             <!-- 右上角：音效開關 -->
@@ -329,6 +329,9 @@
                 </svg>
             </button>
         </div>
+
+        <!-- 當背後偵測到多於 1 種重複物件時，先顯示精簡切換列 (只有 1 種時自動隱藏保持極簡) -->
+        <div id="groupPickerBar" class="hidden relative z-30 flex flex-wrap items-center justify-center gap-2 px-4 pb-1 shrink-0"></div>
 
         <!-- 相片展示與聚光燈疊加區 (完整顯示整張相片不裁切) -->
         <div class="relative flex-1 flex items-center justify-center p-3 sm:p-5 overflow-hidden">
@@ -346,7 +349,7 @@
                     <div class="scan-beam"></div>
                     <div class="glass-pill px-6 py-3.5 rounded-full flex items-center gap-3 shadow-xl">
                         <span class="w-4 h-4 rounded-full bg-amber-400 animate-ping"></span>
-                        <span class="text-xl font-black text-slate-800">正在數...</span>
+                        <span id="analyzingText" class="text-xl font-black text-slate-800">搵緊重複物件...</span>
                     </div>
                 </div>
             </div>
@@ -657,6 +660,8 @@
             liveDisplayMarkers: [],   // 平滑插值中的圓標顯示座標 [{ x, y }]
             lockedClass: null,        // 目前鎖定的同類物件英文類別
             lockedLabel: '',          // 目前鎖定的中文短名
+            liveCandidateClass: null, // 背後確認中的候選重複類別
+            liveCandidateFrames: 0,   // 候選類別連續出現幀數
             emptyDetectFrames: 0,     // 連續無物件幀數 (用來適時解除鎖定)
             stableCount: 0,
             pendingCount: 0,
@@ -675,6 +680,8 @@
             // 影相逐個數模式狀態
             objects: [],              // [{ id, cx, cy, w, h, xmin, ymin, xmax, ymax, name, isManual }] (0~1000 正規化)
             targetCategory: '',       // 已鎖定的目標同類物件名稱
+            discoveredGroups: [],     // 第一階段背後認出的重複物件清單
+            activeGroupIndex: 0,      // 目前正在數的重複物件索引
             currentStep: 0,           // 目前已數到第幾個 (0 = 尚未開始)
             isPlaying: false,
             isSlow: true,             // true = 1.65秒/個，false = 0.9秒/個
@@ -728,6 +735,8 @@
             focusHalo: document.getElementById('focusHalo'),
             markersLayer: document.getElementById('markersLayer'),
             analyzingOverlay: document.getElementById('analyzingOverlay'),
+            analyzingText: document.getElementById('analyzingText'),
+            groupPickerBar: document.getElementById('groupPickerBar'),
             confettiCanvas: document.getElementById('confettiCanvas'),
             dotStrip: document.getElementById('dotStrip'),
 
@@ -1003,9 +1012,9 @@
                 if (state.mode !== 'live') return;
 
                 const pinnedProfile = getActiveProfile();
-                const intervalMs = pinnedProfile ? 110 : 140;
+                const intervalMs = pinnedProfile ? 120 : 150;
 
-                // 即時數數引擎：優先使用已鎖定嘅「自學物件特徵」；否則結合升級 COCO-SSD + 自動配對已學特徵
+                // 即時兩階段數數引擎：先鎖定畫面中重複出現的同類物件，再穩定數出數量
                 if (
                     !state.isDetectingLive &&
                     el.video.readyState >= 2 &&
@@ -1028,19 +1037,69 @@
                             usedLearned = true;
                         } else {
                             if (state.cocoModel) {
-                                const raw = await state.cocoModel.detect(el.video, 45, 0.36);
-                                const result = processDetectionsPipeline(el.video, vw, vh, raw, state.lockedClass);
-                                objs = result.objects;
-                                label = result.dominantLabel;
-                                if (objs.length > 0) {
-                                    state.emptyDetectFrames = 0;
-                                    state.lockedClass = result.dominantClass;
-                                    state.lockedLabel = result.dominantLabel;
+                                // 提高門檻至 0.45 並要求重複出現 (>= 2)，大幅減少雜物與木紋誤判
+                                const raw = await state.cocoModel.detect(el.video, 30, 0.45);
+                                const result = processDetectionsPipeline(el.video, vw, vh, raw, state.lockedClass, {
+                                    requireRepeating: true,
+                                    allowSingleFallback: state.emptyDetectFrames >= 4,
+                                    minScore: 0.45
+                                });
+
+                                if (result.objects.length > 0) {
+                                    if (!state.lockedClass) {
+                                        // 階段 1：連續 2 幀都確認到同一種重複物件才正式鎖定開始數
+                                        if (state.liveCandidateClass === result.dominantClass) {
+                                            state.liveCandidateFrames++;
+                                        } else {
+                                            state.liveCandidateClass = result.dominantClass;
+                                            state.liveCandidateFrames = 1;
+                                        }
+                                        if (state.liveCandidateFrames >= 2) {
+                                            state.lockedClass = result.dominantClass;
+                                            state.lockedLabel = result.dominantLabel;
+                                            state.emptyDetectFrames = 0;
+                                            objs = result.objects;
+                                            label = result.dominantLabel;
+                                        } else {
+                                            label = `認緊：${result.dominantLabel}`;
+                                        }
+                                    } else if (state.lockedClass === result.dominantClass) {
+                                        // 階段 2：已鎖定目標，穩定只數同類物件
+                                        state.emptyDetectFrames = 0;
+                                        state.liveCandidateClass = null;
+                                        state.liveCandidateFrames = 0;
+                                        objs = result.objects;
+                                        label = result.dominantLabel;
+                                    } else {
+                                        // 已有鎖定目標時，需連續 3 幀確認才切換去另一種重複物件
+                                        if (state.liveCandidateClass === result.dominantClass) {
+                                            state.liveCandidateFrames++;
+                                        } else {
+                                            state.liveCandidateClass = result.dominantClass;
+                                            state.liveCandidateFrames = 1;
+                                        }
+                                        if (state.liveCandidateFrames >= 3) {
+                                            state.lockedClass = result.dominantClass;
+                                            state.lockedLabel = result.dominantLabel;
+                                            state.emptyDetectFrames = 0;
+                                            state.liveCandidateFrames = 0;
+                                            objs = result.objects;
+                                            label = result.dominantLabel;
+                                        }
+                                    }
+                                } else {
+                                    state.emptyDetectFrames++;
+                                    state.liveCandidateClass = null;
+                                    state.liveCandidateFrames = 0;
+                                    if (state.emptyDetectFrames >= 6) {
+                                        state.lockedClass = null;
+                                        state.lockedLabel = '';
+                                    }
                                 }
                             }
 
-                            // 若一般模型暫時睇唔到預設物件，自動輪流試用記憶庫學過嘅物件 (如積木、樽蓋、硬幣)
-                            if (objs.length === 0 && state.learnedProfiles.length > 0) {
+                            // 僅在未鎖定預設類別時，才嘗試記憶庫已學過的重複物件 (>= 2 件)
+                            if (!state.lockedClass && objs.length === 0 && state.learnedProfiles.length > 0) {
                                 const candidateProfile = state.learnedProfiles[state.liveProtoCursor % state.learnedProfiles.length];
                                 const protoObjs = detectWithPrototype(el.video, vw, vh, candidateProfile, { maxDim: 184 });
                                 if (protoObjs.length >= 2) {
@@ -1051,25 +1110,20 @@
                                     state.liveProtoCursor = (state.liveProtoCursor + 1) % state.learnedProfiles.length;
                                 }
                             }
-
-                            if (objs.length === 0) {
-                                state.emptyDetectFrames++;
-                                if (state.emptyDetectFrames >= 6) {
-                                    state.lockedClass = null;
-                                    state.lockedLabel = '';
-                                }
-                            }
                         }
 
                         state.smoothedBoxes = objs;
-                        setModelStatus('ready', objs.length > 0 ? (label || '即時辨識') : (pinnedProfile ? pinnedProfile.name : '即時辨識'), usedLearned || !!pinnedProfile);
+                        const statusLabel = pinnedProfile
+                            ? pinnedProfile.name
+                            : (objs.length > 0 ? (label || '即時辨識') : (label || '搵緊重複物件'));
+                        setModelStatus('ready', statusLabel, usedLearned || !!pinnedProfile);
 
-                        // 防閃爍處理：連續 2 次偵測相同數量才觸發大數字跳動更新
+                        // 雙向防閃爍：無論數字上升定下降，都要連續 2 幀穩定先更新大數字
                         const newCount = state.smoothedBoxes.length;
                         if (newCount !== state.stableCount) {
                             if (newCount === state.pendingCount) {
                                 state.pendingCountFrames++;
-                                if (state.pendingCountFrames >= 2 || newCount > state.stableCount) {
+                                if (state.pendingCountFrames >= 2) {
                                     state.stableCount = newCount;
                                     updateLiveCountUI(newCount);
                                 }
@@ -1077,6 +1131,8 @@
                                 state.pendingCount = newCount;
                                 state.pendingCountFrames = 1;
                             }
+                        } else {
+                            state.pendingCountFrames = 0;
                         }
                     } catch (e) {
                         // 忽略單幀偵測失敗
@@ -1191,21 +1247,26 @@
         }
 
         /* =====================================================================
-         * 5. 同類篩選、緊貼切分、去重與閱讀順序排序演算法
+         * 5. 背後先認出重複物件、保守切分、嚴格去重與閱讀順序排序演算法
          * ===================================================================== */
-        function processDetectionsPipeline(sourceEl, srcW, srcH, rawPreds, lockedClass) {
+        function processDetectionsPipeline(sourceEl, srcW, srcH, rawPreds, lockedClass, options = {}) {
+            const requireRepeating = options.requireRepeating !== false;
+            const allowSingleFallback = !!options.allowSingleFallback;
+            const minScore = options.minScore ?? 0.44;
+
             if (!rawPreds || rawPreds.length === 0 || !srcW || !srcH) {
-                return { objects: [], dominantClass: null, dominantLabel: '' };
+                return { objects: [], dominantClass: null, dominantLabel: '', groups: [] };
             }
 
             const frameArea = srcW * srcH;
 
-            // 步驟 1：轉成正規化座標 (0~1000)，剔除極小雜訊或覆蓋全畫面背景表面
+            // 步驟 1：剔除低信心度雜訊、極小噪點及覆蓋全畫面的背景表面
             const candidates = [];
             for (const p of rawPreds) {
+                if ((p.score || 0) < minScore) continue;
                 const areaRatio = (p.bbox[2] * p.bbox[3]) / frameArea;
-                if (areaRatio < 0.0025) continue;
-                if (IGNORE_SURFACE_CLASSES.has(p.class) && areaRatio > 0.35) continue;
+                if (areaRatio < 0.0028) continue;
+                if (IGNORE_SURFACE_CLASSES.has(p.class) && areaRatio > 0.30) continue;
 
                 const xmin = clamp((p.bbox[0] / srcW) * 1000, 0, 1000);
                 const ymin = clamp((p.bbox[1] / srcH) * 1000, 0, 1000);
@@ -1220,150 +1281,187 @@
             }
 
             if (candidates.length === 0) {
-                return { objects: [], dominantClass: null, dominantLabel: '' };
+                return { objects: [], dominantClass: null, dominantLabel: '', groups: [] };
             }
 
-            // 步驟 2：先按類別分組，於組內做初步去重並「切開貼太近被合併的大物件」
-            // (先切分再評分，避免 3 件貼在一起的蘋果被當成 1 件，輸給背景 2 張椅子)
-            const groups = new Map();
+            // 步驟 2：先按類別分組、嚴格去重，再只對「明顯比同伴大接近兩倍」的合併框做保守切分
+            const groupsMap = new Map();
             for (const item of candidates) {
-                if (!groups.has(item.cls)) groups.set(item.cls, []);
-                groups.get(item.cls).push(item);
+                if (!groupsMap.has(item.cls)) groupsMap.set(item.cls, []);
+                groupsMap.get(item.cls).push(item);
             }
 
             const processedGroups = new Map();
-            for (const [cls, items] of groups.entries()) {
+            for (const [cls, items] of groupsMap.entries()) {
                 const deduped = deduplicateObjects(items);
                 const splitItems = (IGNORE_SURFACE_CLASSES.has(cls) || DEPRIORITIZED_CLASSES.has(cls))
                     ? deduped
                     : splitMergedObjects(sourceEl, srcW, srcH, cls, deduped);
-                processedGroups.set(cls, deduplicateObjects(splitItems));
+                processedGroups.set(cls, rejectSizeOutliers(deduplicateObjects(splitItems)));
             }
 
-            // 步驟 3：篩選出唯一主目標同類物件 (綜合考慮數量、畫面中央位置、信心度與背景降權)
-            const { dominantClass, items: winningItems } = filterDominantCategory(processedGroups, lockedClass);
-            if (!dominantClass || winningItems.length === 0) {
-                return { objects: [], dominantClass: null, dominantLabel: '' };
+            // 步驟 3：背後先找出所有「重複出現 (>= 2)」的物件群組並按可靠度排序
+            const rankedGroups = discoverRepeatingGroups(processedGroups, lockedClass);
+            if (rankedGroups.length > 0) {
+                const primary = rankedGroups[0];
+                return {
+                    objects: sortObjectsReadingOrder(primary.items),
+                    dominantClass: primary.cls,
+                    dominantLabel: primary.name,
+                    groups: rankedGroups
+                };
             }
 
-            // 步驟 4：剔除同類群組入面極細小的遠景誤判雜訊
-            const cleaned = rejectSizeOutliers(winningItems);
-            const sorted = sortObjectsReadingOrder(cleaned);
+            // 若確實搵唔到任何重複物件，且允許單件後備 (例如鏡頭只擺咗 1 件清晰前景物件)
+            if (!requireRepeating || allowSingleFallback) {
+                const singleFallback = pickBestSingleForeground(processedGroups);
+                if (singleFallback) {
+                    return {
+                        objects: [singleFallback.item],
+                        dominantClass: singleFallback.cls,
+                        dominantLabel: singleFallback.name,
+                        groups: [{
+                            cls: singleFallback.cls,
+                            name: singleFallback.name,
+                            items: [singleFallback.item],
+                            approxCount: 1,
+                            score: singleFallback.score
+                        }]
+                    };
+                }
+            }
 
-            return {
-                objects: sorted,
-                dominantClass,
-                dominantLabel: CLASS_LABELS_ZH[dominantClass] || dominantClass
-            };
+            return { objects: [], dominantClass: null, dominantLabel: '', groups: [] };
         }
 
-        function filterDominantCategory(processedGroups, lockedClass) {
+        function discoverRepeatingGroups(processedGroups, lockedClass) {
             const entries = Array.from(processedGroups.entries());
-            if (entries.length === 0) return { dominantClass: null, items: [] };
-
-            // 檢查是否存在明顯的前景可數物件 (用來降權人物與大型傢俬表面)
-            const hasForegroundObjects = entries.some(([cls, items]) =>
-                !IGNORE_SURFACE_CLASSES.has(cls) && !DEPRIORITIZED_CLASSES.has(cls) && items.length > 0
+            const hasForegroundRepeating = entries.some(([cls, items]) =>
+                !IGNORE_SURFACE_CLASSES.has(cls) && !DEPRIORITIZED_CLASSES.has(cls) && items.length >= 2
             );
 
-            let bestClass = null;
-            let bestItems = [];
-            let bestScore = -Infinity;
-
+            const repeating = [];
             for (const [cls, items] of entries) {
-                if (items.length === 0) continue;
+                if (items.length < 2) continue;
 
-                // 中央距離分數：學生刻意影住的目標物件通常集中在鏡頭中央
-                let centerScore = 0;
+                let centerSum = 0;
                 let confSum = 0;
+                const areas = [];
                 for (const it of items) {
                     const dist = Math.hypot(it.cx - 500, it.cy - 500) / 707;
-                    centerScore += clamp(1 - dist * 1.15, 0.08, 1);
+                    centerSum += clamp(1 - dist * 1.1, 0.08, 1);
                     confSum += it.score || 0.5;
+                    areas.push(it.w * it.h);
                 }
                 const avgConf = confSum / items.length;
+                const avgCenter = centerSum / items.length;
 
-                let score = items.length * 2.25 + centerScore * 1.85 + avgConf * 1.0;
+                // 計算大小一致性 (同類重複物件嘅視覺大小通常相近，用嚟排除散落雜訊)
+                areas.sort((a, b) => a - b);
+                const medArea = areas[Math.floor(areas.length / 2)] || 1;
+                let consistentCount = 0;
+                for (const a of areas) {
+                    if (a >= medArea * 0.42 && a <= medArea * 2.4) consistentCount++;
+                }
+                const consistency = consistentCount / items.length;
 
-                // 若即時模式已鎖定某一類別，給予輕微穩定加分防止閃爍跳來跳去
+                let score = items.length * 2.0 + avgCenter * 2.4 + avgConf * 2.6 + consistency * 2.2;
+
+                // 若畫面已有鎖定目標，只要佢依然重複出現就大幅加分保持穩定
                 if (lockedClass && cls === lockedClass) {
-                    score += 1.4;
+                    score += 4.2;
+                }
+                if (hasForegroundRepeating && IGNORE_SURFACE_CLASSES.has(cls)) {
+                    score *= 0.12;
+                }
+                if (hasForegroundRepeating && DEPRIORITIZED_CLASSES.has(cls)) {
+                    score *= 0.18;
                 }
 
-                // 當有其他前景可數物件時，大大降低背景表面及手持鏡頭人物的權重
-                if (hasForegroundObjects && IGNORE_SURFACE_CLASSES.has(cls)) {
-                    score *= 0.1;
-                }
-                if (hasForegroundObjects && DEPRIORITIZED_CLASSES.has(cls)) {
-                    score *= 0.16;
-                }
-
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestClass = cls;
-                    bestItems = items;
-                }
+                repeating.push({
+                    cls,
+                    name: CLASS_LABELS_ZH[cls] || cls,
+                    items,
+                    approxCount: items.length,
+                    score
+                });
             }
 
-            return { dominantClass: bestClass, items: bestItems };
+            repeating.sort((a, b) => b.score - a.score);
+            return repeating;
+        }
+
+        function pickBestSingleForeground(processedGroups) {
+            let best = null;
+            for (const [cls, items] of processedGroups.entries()) {
+                if (IGNORE_SURFACE_CLASSES.has(cls) || DEPRIORITIZED_CLASSES.has(cls)) continue;
+                for (const it of items) {
+                    const areaRatio = (it.w * it.h) / 1000000;
+                    if ((it.score || 0) < 0.58 || areaRatio < 0.008 || areaRatio > 0.65) continue;
+                    const dist = Math.hypot(it.cx - 500, it.cy - 500) / 707;
+                    const score = (it.score || 0.5) * 2.0 + clamp(1 - dist, 0, 1);
+                    if (!best || score > best.score) {
+                        best = {
+                            cls,
+                            name: CLASS_LABELS_ZH[cls] || cls,
+                            item: it,
+                            score
+                        };
+                    }
+                }
+            }
+            return best;
         }
 
         function rejectSizeOutliers(items) {
             if (items.length <= 2) return items;
             const areas = items.map(it => it.w * it.h).sort((a, b) => a - b);
             const medianArea = areas[Math.floor(areas.length / 2)];
-            // 只剔除遠小於同伴的遠景雜訊 (< 22% 中位數面積)，保留正常透視差異
-            return items.filter(it => (it.w * it.h) >= medianArea * 0.22);
+            // 剔除遠細於同伴嘅背景噪點 (< 28%) 及過大誤判框 (> 3.6 倍)
+            return items.filter(it => {
+                const a = it.w * it.h;
+                return a >= medianArea * 0.28 && a <= medianArea * 3.6;
+            });
         }
 
         function splitMergedObjects(sourceEl, srcW, srcH, cls, items) {
             if (items.length === 0) return [];
 
-            // 以較小的 35% 百分位數作為「單件標準大小」基準，避免被合併大框拉高平均值
+            // 以較小 40% 百分位數作為單件大小參考，避免被合併框拉高基準
             const areas = items.map(it => it.w * it.h).sort((a, b) => a - b);
-            const refArea = items.length >= 2 ? areas[Math.floor(areas.length * 0.35)] : 0;
+            const refArea = items.length >= 2 ? areas[Math.floor(areas.length * 0.4)] : 0;
 
             const ratios = items.map(it => it.w / Math.max(1, it.h)).sort((a, b) => a - b);
             const refRatio = items.length >= 2
                 ? ratios[Math.floor(ratios.length * 0.5)]
                 : (TALL_CLASSES.has(cls) ? 0.5 : 1.0);
 
+            // 移除原本容易把單一帶陰影/反光物件切碎嘅 2D 強制分峰，改為只用保守的 1D 接觸縫低谷切分
             const output = [];
             for (const box of items) {
-                // 優先使用 2D 前景遮罩與距離變換峰值切分 (可切開 2×2 或三角形貼緊嘅物件群)
-                const isOversized = (refArea > 0 && box.w * box.h > refArea * 1.55) ||
-                    (COMPACT_CLASSES.has(cls) && (box.w / Math.max(1, box.h) >= 1.48 || box.h / Math.max(1, box.w) >= 1.48)) ||
-                    (TALL_CLASSES.has(cls) && (box.w / Math.max(1, box.h) >= Math.max(0.76, refRatio * 1.48)));
-
-                let pieces = null;
-                if (isOversized && box.w >= 46 && box.h >= 46) {
-                    pieces = extract2DPeaksInBox(sourceEl, srcW, srcH, box, refArea);
-                }
-                if (!pieces || pieces.length <= 1) {
-                    pieces = splitBoxRecursively(sourceEl, srcW, srcH, box, refRatio, refArea, 0);
-                }
+                const pieces = splitBoxRecursively(sourceEl, srcW, srcH, box, refRatio, refArea, 0);
                 output.push(...pieces);
             }
             return output;
         }
 
         function splitBoxRecursively(sourceEl, srcW, srcH, box, expectedSingleRatio, refArea, depth) {
-            if (depth >= 2 || box.w < 38 || box.h < 38) return [box];
+            if (depth >= 2 || box.w < 44 || box.h < 44) return [box];
 
             const isCompact = COMPACT_CLASSES.has(box.cls);
             const isTall = TALL_CLASSES.has(box.cls);
             const area = box.w * box.h;
             const aspect = box.w / Math.max(1, box.h);
-            const areaOversized = refArea > 0 && area > refArea * 1.62;
+            const areaOversized = refArea > 0 && area > refArea * 1.85;
 
             let axis = null;
             let expectedParts = 2;
 
             if (isCompact) {
-                if (aspect >= 1.52) {
+                if (aspect >= 1.78) {
                     axis = 'x';
                     expectedParts = clamp(Math.round(aspect), 2, 5);
-                } else if (1 / aspect >= 1.54) {
+                } else if (1 / aspect >= 1.78) {
                     axis = 'y';
                     expectedParts = clamp(Math.round(1 / aspect), 2, 5);
                 } else if (areaOversized) {
@@ -1371,18 +1469,16 @@
                     expectedParts = clamp(Math.round(area / refArea), 2, 4);
                 }
             } else if (isTall) {
-                // 樽、杯等細長物件緊貼並排時，寬度或面積會顯著增加
-                if (aspect > Math.max(0.75, expectedSingleRatio * 1.55) || (areaOversized && box.w >= box.h * 0.72)) {
-                    axis = 'x';
-                    expectedParts = refArea > 0
-                        ? clamp(Math.round(area / refArea), 2, 5)
-                        : clamp(Math.round(aspect / Math.max(0.38, expectedSingleRatio)), 2, 4);
-                }
-            } else if (areaOversized) {
-                if (aspect > expectedSingleRatio * 1.32) {
+                // 樽、杯等細長物件只喺面積顯著變大且明顯變闊先切分
+                if (refArea > 0 && areaOversized && aspect > Math.max(0.95, expectedSingleRatio * 1.72)) {
                     axis = 'x';
                     expectedParts = clamp(Math.round(area / refArea), 2, 4);
-                } else if (1 / aspect > (1 / Math.max(0.25, expectedSingleRatio)) * 1.32) {
+                }
+            } else if (areaOversized) {
+                if (aspect > expectedSingleRatio * 1.52) {
+                    axis = 'x';
+                    expectedParts = clamp(Math.round(area / refArea), 2, 4);
+                } else if (1 / aspect > (1 / Math.max(0.25, expectedSingleRatio)) * 1.52) {
                     axis = 'y';
                     expectedParts = clamp(Math.round(area / refArea), 2, 4);
                 }
@@ -1398,7 +1494,7 @@
             for (let i = 0; i < cuts.length - 1; i++) {
                 const f1 = cuts[i];
                 const f2 = cuts[i + 1];
-                if (f2 - f1 < 0.14) continue;
+                if (f2 - f1 < 0.18) continue;
                 const sub = makeObjectRecord({
                     cls: box.cls,
                     score: box.score,
@@ -1413,7 +1509,7 @@
             return result.length > 0 ? result : [box];
         }
 
-        // 利用前景色彩對比與接觸陰影低谷找出緊貼物件之間的切縫
+        // 利用前景色彩對比與接觸陰影低谷找出緊貼物件之間的切縫 (收緊門檻避免誤切單一物件)
         function findValleySplitFractions(sourceEl, srcW, srcH, box, axis, expectedParts, isCompact) {
             try {
                 if (!splitCtx) return null;
@@ -1520,9 +1616,10 @@
                     for (let i = minIdx + 1; i <= rightTo; i++) if (sig[i] > rightPeak) rightPeak = sig[i];
                     const refPeak = Math.min(leftPeak, rightPeak);
 
-                    const strongValley = refPeak > 0.1 && minVal < refPeak * 0.82;
-                    // 若為圓形/方形物件且寬高比非常懸殊 (例如兩個蘋果直貼橫排 >= 1.85)，亦可靠切分
-                    const forcedCompactSplit = isCompact && aspect >= (expectedParts - 0.16);
+                    // 要求凹谷明顯低於左右兩側物件中心，避免單一物件表面花紋被誤切
+                    const strongValley = refPeak > 0.16 && minVal < refPeak * 0.64;
+                    // 若為圓形/方形物件且寬高比超過整整兩件比例，才作幾何保險切分
+                    const forcedCompactSplit = isCompact && aspect >= (expectedParts + 0.02);
 
                     if (strongValley || forcedCompactSplit) {
                         seams.push(minIdx / len);
@@ -1530,9 +1627,8 @@
                 }
                 return seams.length > 0 ? seams.sort((a, b) => a - b) : null;
             } catch (e) {
-                // 若因畫面受限未能讀取像素，遇到極端寬高比的圓形物件仍做幾何均分
                 const aspect = axis === 'x' ? (box.w / Math.max(1, box.h)) : (box.h / Math.max(1, box.w));
-                if (isCompact && aspect >= 1.85) {
+                if (isCompact && aspect >= 2.02) {
                     const fallbackSeams = [];
                     for (let s = 1; s < expectedParts; s++) fallbackSeams.push(s / expectedParts);
                     return fallbackSeams;
@@ -1592,19 +1688,23 @@
             return sorted;
         }
 
-        function computeIoU(a, b) {
+        function computeIntersectionArea(a, b) {
             const x1 = Math.max(a.xmin, b.xmin);
             const y1 = Math.max(a.ymin, b.ymin);
             const x2 = Math.min(a.xmax, b.xmax);
             const y2 = Math.min(a.ymax, b.ymax);
-            const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+            return Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+        }
+
+        function computeIoU(a, b) {
+            const inter = computeIntersectionArea(a, b);
             if (inter === 0) return 0;
             const areaA = a.w * a.h;
             const areaB = b.w * b.h;
             return inter / (areaA + areaB - inter);
         }
 
-        // 改良去重：同類物件緊貼並排時，只要中心點明顯分開就保留兩件，避免誤刪
+        // 嚴格去重 (加入包含比例檢查，防止分格偵測的半個框與全圖框重複計數)
         function deduplicateObjects(items) {
             const ordered = [...items].sort((a, b) => (b.score ?? 1) - (a.score ?? 1));
             const kept = [];
@@ -1613,12 +1713,16 @@
                 if (b.w < 16 || b.h < 16 || b.w * b.h > 850000) continue;
 
                 const isDup = kept.some(k => {
-                    const iou = computeIoU(k, b);
+                    const inter = computeIntersectionArea(k, b);
+                    const minArea = Math.min(k.w * k.h, b.w * b.h);
+                    const contain = minArea > 0 ? inter / minArea : 0;
+                    const iou = inter > 0 ? inter / (k.w * k.h + b.w * b.h - inter) : 0;
                     const centerDist = Math.hypot(k.cx - b.cx, k.cy - b.cy);
                     const minSpan = Math.min(Math.max(k.w, k.h), Math.max(b.w, b.h));
-                    if (iou > 0.65) return true;
-                    if (iou > 0.32 && centerDist < minSpan * 0.42) return true;
-                    if (centerDist < minSpan * 0.30) return true;
+                    if (iou > 0.48) return true;
+                    if (contain > 0.62) return true;
+                    if (iou > 0.25 && centerDist < minSpan * 0.46) return true;
+                    if (centerDist < minSpan * 0.36) return true;
                     return false;
                 });
                 if (!isDup) kept.push(b);
@@ -2116,27 +2220,31 @@
             for (const pk of peaks) {
                 const nx = (pk.x / w) * 1000;
                 const ny = (pk.y / h) * 1000;
-                const estRadNorm = clamp(pk.d / Math.min(w, h), (profile.radiusRatio || 0.08) * 0.55, (profile.radiusRatio || 0.08) * 1.65);
-                const sig = extractPatchSignature(cache, nx, ny, estRadNorm);
+                const rNorm = clamp(pk.d / Math.min(w, h), 0.03, 0.20);
+                const sig = extractPatchSignature(cache, nx, ny, rNorm, false);
                 if (!sig) continue;
 
-                const { posScore, negScore } = evaluateSampleAgainstModel(sig, profile, false);
-                const hasNegConflict = profile.negatives && profile.negatives.length > 0 && negScore > posScore * 1.03 && negScore > 0.55;
-                if (posScore < (profile.matchThreshold || 0.60) || hasNegConflict) continue;
+                const { posScore, negScore } = evaluateSampleAgainstModel(sig, profile);
+                const threshold = profile.matchThreshold || (isMulti ? 0.56 : 0.62);
+                if (posScore < threshold) continue;
+                if (negScore > 0 && negScore >= posScore * 0.94) continue;
 
-                const boxW = clamp(((pk.d * 2.05) / w) * 1000, 32, 320);
-                const boxH = clamp(((pk.d * 2.05) / h) * 1000, 32, 320);
+                const bw = clamp(((pk.d * 2) / w) * 1000, 32, 300);
+                const bh = clamp(((pk.d * 2) / h) * 1000, 32, 300);
                 results.push(makeObjectRecord({
-                    cx: nx, cy: ny, w: boxW, h: boxH,
-                    score: posScore,
+                    cx: nx,
+                    cy: ny,
+                    w: bw,
+                    h: bh,
+                    score: clamp(posScore, 0.1, 1),
                     name: profile.name || '物件'
                 }));
             }
-            return deduplicateObjects(results);
+            return sortObjectsReadingOrder(deduplicateObjects(results));
         }
 
-        // 零設定後備 CV 偵測器：找出枱面上最主要嘅「同色／同大細前景群組」並自動分開緊貼物件
-        function detectGenericSameObjects(sourceEl, srcW, srcH) {
+        // 零設定後備重複物件偵測器：嚴格尋找「形狀緊湊、大細相若、同色且出現 >= 2 次」嘅前景群組
+        function detectGenericRepeatingShapes(sourceEl, srcW, srcH) {
             const cache = buildImageDataCache(sourceEl, srcW, srcH, 230);
             const { data, w, h } = cache;
             const total = w * h;
@@ -2152,25 +2260,27 @@
                     const d = adaptiveVisualDist(r, g, b, ps, bg.r, bg.g, bg.b, bg.s);
                     if (d < minBg) minBg = d;
                 }
-                if (minBg > 62) fgMask[i] = 1;
+                if (minBg > 68) fgMask[i] = 1;
             }
 
-            // BFS 找出獨立前景團塊並計算平均色彩，剔除極大背景或極細塵點
+            // BFS 找出獨立前景團塊，過濾細長陰影、桌邊反光與過大雜塊
             const visited = new Uint8Array(total);
             const blobs = [];
-            const minBlob = Math.max(24, Math.floor(total * 0.0022));
-            const maxBlob = Math.floor(total * 0.25);
+            const minBlob = Math.max(36, Math.floor(total * 0.0032));
+            const maxBlob = Math.floor(total * 0.20);
 
             for (let i = 0; i < total; i++) {
                 if (!fgMask[i] || visited[i]) continue;
                 const queue = [i];
                 visited[i] = 1;
-                let head = 0, sr = 0, sg = 0, sb = 0, minX = w, maxX = 0, minY = h, maxY = 0;
+                let head = 0, sr = 0, sg = 0, sb = 0, sx = 0, sy = 0;
+                let minX = w, maxX = 0, minY = h, maxY = 0;
                 while (head < queue.length) {
                     const cur = queue[head++];
                     const x = cur % w, y = Math.floor(cur / w);
                     const p = cur * 4;
                     sr += data[p]; sg += data[p + 1]; sb += data[p + 2];
+                    sx += x; sy += y;
                     if (x < minX) minX = x; if (x > maxX) maxX = x;
                     if (y < minY) minY = y; if (y > maxY) maxY = y;
                     if (x > 0 && fgMask[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; queue.push(cur - 1); }
@@ -2180,53 +2290,70 @@
                 }
                 const area = queue.length;
                 if (area < minBlob || area > maxBlob) continue;
+                const bw = maxX - minX + 1;
+                const bh = maxY - minY + 1;
+                const fillRatio = area / Math.max(1, bw * bh);
+                const aspect = Math.max(bw, bh) / Math.max(1, Math.min(bw, bh));
+                if (fillRatio < 0.28 || aspect > 4.2) continue;
+
                 const mr = sr / area, mg = sg / area, mb = sb / area;
                 blobs.push({
-                    area, r: mr, g: mg, b: mb,
+                    area,
+                    cx: sx / area,
+                    cy: sy / area,
+                    xmin: (minX / w) * 1000,
+                    ymin: (minY / h) * 1000,
+                    xmax: ((maxX + 1) / w) * 1000,
+                    ymax: ((maxY + 1) / h) * 1000,
+                    bw, bh,
+                    r: mr, g: mg, b: mb,
                     s: rgbToHsv(mr, mg, mb).s,
                     estR: Math.sqrt(area / Math.PI)
                 });
             }
             if (blobs.length < 2) return { targetCategory: '', objects: [] };
 
-            // 揀出數量最多嘅同色前景群組 (避免雜物干擾)
+            // 階段 1：找出最多且「同色＋大細相近」嘅重複團塊群組
             let bestCluster = [];
             for (const seed of blobs) {
-                const members = blobs.filter(b => adaptiveVisualDist(seed.r, seed.g, seed.b, seed.s, b.r, b.g, b.b, b.s) < 76);
+                const members = blobs.filter(b => {
+                    const colorClose = adaptiveVisualDist(seed.r, seed.g, seed.b, seed.s, b.r, b.g, b.b, b.s) < 66;
+                    const sizeRatio = b.area / seed.area;
+                    return colorClose && sizeRatio >= 0.40 && sizeRatio <= 2.45;
+                });
                 if (members.length > bestCluster.length) bestCluster = members;
             }
             if (bestCluster.length < 2) return { targetCategory: '', objects: [] };
 
-            const cr = bestCluster.reduce((s, b) => s + b.r, 0) / bestCluster.length;
-            const cg = bestCluster.reduce((s, b) => s + b.g, 0) / bestCluster.length;
-            const cb = bestCluster.reduce((s, b) => s + b.b, 0) / bestCluster.length;
-            const cs = rgbToHsv(cr, cg, cb).s;
-            const radii = bestCluster.map(b => b.estR).sort((a, b) => a - b);
-            const expectedR = clamp(radii[Math.floor(radii.length * 0.35)], 5, Math.min(w, h) * 0.20);
+            // 階段 2：只對該重複群組中「明顯比單件大 1.85 倍以上」的團塊才嘗試分離，單件直接取質心避免誤切
+            const sortedAreas = bestCluster.map(b => b.area).sort((a, b) => a - b);
+            const singleRefArea = sortedAreas[Math.floor(sortedAreas.length * 0.35)];
+            const objects = [];
 
-            const colorMask = new Uint8Array(total);
-            const simMap = new Float32Array(total);
-            for (let i = 0; i < total; i++) {
-                if (!fgMask[i]) continue;
-                const p = i * 4;
-                const r = data[p], g = data[p + 1], b = data[p + 2];
-                const d = adaptiveVisualDist(cr, cg, cb, cs, r, g, b, rgbToHsv(r, g, b).s);
-                if (d < 85) {
-                    colorMask[i] = 1;
-                    simMap[i] = clamp(Math.exp(-Math.pow(d / 75, 2)), 0.1, 1);
+            for (const blob of bestCluster) {
+                const box = makeObjectRecord({
+                    xmin: blob.xmin, ymin: blob.ymin, xmax: blob.xmax, ymax: blob.ymax,
+                    score: 0.72,
+                    name: '同類物件'
+                });
+                if (blob.area > singleRefArea * 1.85) {
+                    const refNormArea = (singleRefArea / total) * 1000000;
+                    const peaks = extract2DPeaksInBox(sourceEl, srcW, srcH, box, refNormArea);
+                    const maxReasonable = Math.max(2, Math.ceil(blob.area / (singleRefArea * 0.65)));
+                    if (peaks && peaks.length >= 2 && peaks.length <= maxReasonable) {
+                        objects.push(...peaks);
+                        continue;
+                    }
                 }
+                objects.push(makeObjectRecord({
+                    cx: (blob.cx / w) * 1000,
+                    cy: (blob.cy / h) * 1000,
+                    w: clamp((blob.bw / w) * 1000, 32, 280),
+                    h: clamp((blob.bh / h) * 1000, 32, 280),
+                    score: 0.72,
+                    name: '同類物件'
+                }));
             }
-
-            const peaks = runMaskPeakDetection(colorMask, cache, expectedR, simMap, 45);
-            if (peaks.length < 2) return { targetCategory: '', objects: [] };
-            const objects = peaks.map(pk => makeObjectRecord({
-                cx: (pk.x / w) * 1000,
-                cy: (pk.y / h) * 1000,
-                w: clamp(((pk.d * 2.05) / w) * 1000, 32, 280),
-                h: clamp(((pk.d * 2.05) / h) * 1000, 32, 280),
-                score: 0.72,
-                name: '同類物件'
-            }));
             return { targetCategory: '同類物件', objects: sortObjectsReadingOrder(deduplicateObjects(objects)) };
         }
 
@@ -2293,11 +2420,16 @@
                 return peaks.map(pk => {
                     const cx = box.xmin + (pk.x / cw) * box.w;
                     const cy = box.ymin + (pk.y / ch) * box.h;
-                    const pw = clamp(((pk.d * 2.0) / cw) * box.w, 28, box.w);
-                    const ph = clamp(((pk.d * 2.0) / ch) * box.h, 28, box.h);
+                    const rw = clamp(((pk.d * 2) / cw) * box.w, 28, box.w);
+                    const rh = clamp(((pk.d * 2) / ch) * box.h, 28, box.h);
                     return makeObjectRecord({
-                        cls: box.cls, score: box.score, name: box.name,
-                        cx, cy, w: pw, h: ph
+                        cx,
+                        cy,
+                        w: rw,
+                        h: rh,
+                        score: box.score ?? 0.72,
+                        cls: box.cls,
+                        name: box.name
                     });
                 });
             } catch (e) {
@@ -2305,15 +2437,25 @@
             }
         }
 
-        // 相片模式專屬：全圖 + 2×2 重疊分格偵測 (大幅提升細小及密集物件嘅檢出率)
+        // 相片模式專屬：高門檻全圖偵測，必要時才補做 2×2 重疊分格掃描 (完全丟棄切邊框避免半件重複計數)
         async function detectWithCocoTiled(img) {
             if (!state.cocoModel) return [];
             const iw = img.naturalWidth || img.width;
             const ih = img.naturalHeight || img.height;
             const allPreds = [];
 
-            const fullPreds = await state.cocoModel.detect(img, 50, 0.30);
+            const fullPreds = await state.cocoModel.detect(img, 40, 0.44);
             allPreds.push(...fullPreds);
+
+            // 若全圖已搵到較大或清晰物件，只於物件細小或未滿 2 件重複物件時先補做分格掃描
+            const frameArea = iw * ih;
+            const validAreas = fullPreds
+                .filter(p => !IGNORE_SURFACE_CLASSES.has(p.class) && !DEPRIORITIZED_CLASSES.has(p.class))
+                .map(p => (p.bbox[2] * p.bbox[3]) / frameArea)
+                .sort((a, b) => a - b);
+            const medAreaRatio = validAreas.length > 0 ? validAreas[Math.floor(validAreas.length / 2)] : 0;
+            const needsTiling = validAreas.length < 2 || medAreaRatio < 0.055;
+            if (!needsTiling) return allPreds;
 
             const tiles = [
                 [0, 0, 0.62, 0.62],
@@ -2331,21 +2473,23 @@
                 tileCanvas.height = Math.round(sh * scale);
                 tileCtx.drawImage(img, sx, sy, sw, sh, 0, 0, tileCanvas.width, tileCanvas.height);
 
-                const tilePreds = await state.cocoModel.detect(tileCanvas, 35, 0.32);
+                const tilePreds = await state.cocoModel.detect(tileCanvas, 30, 0.50);
                 for (const tp of tilePreds) {
+                    // 丟棄貼住分格內部邊界嘅半截偵測框，交由重疊格或全圖保留完整物件
+                    const touchesInnerEdge =
+                        (fx > 0 && tp.bbox[0] < 8) ||
+                        (fy > 0 && tp.bbox[1] < 8) ||
+                        (fx + fw < 1 && tp.bbox[0] + tp.bbox[2] > tileCanvas.width - 8) ||
+                        (fy + fh < 1 && tp.bbox[1] + tp.bbox[3] > tileCanvas.height - 8);
+                    if (touchesInnerEdge) continue;
+
                     const bx = sx + tp.bbox[0] / scale;
                     const by = sy + tp.bbox[1] / scale;
                     const bw = tp.bbox[2] / scale;
                     const bh = tp.bbox[3] / scale;
-                    // 若偵測框貼住分格內部邊界，略微降權等重疊格嘅完整框優先保留
-                    const touchesInnerEdge =
-                        (fx > 0 && tp.bbox[0] < 6) ||
-                        (fy > 0 && tp.bbox[1] < 6) ||
-                        (fx + fw < 1 && tp.bbox[0] + tp.bbox[2] > tileCanvas.width - 6) ||
-                        (fy + fh < 1 && tp.bbox[1] + tp.bbox[3] > tileCanvas.height - 6);
                     allPreds.push({
                         class: tp.class,
-                        score: tp.score * (touchesInnerEdge ? 0.78 : 1.0),
+                        score: tp.score,
                         bbox: [bx, by, bw, bh]
                     });
                 }
@@ -2483,10 +2627,12 @@
             state.liveDisplayMarkers = [];
             state.lockedClass = null;
             state.lockedLabel = '';
+            state.liveCandidateClass = null;
+            state.liveCandidateFrames = 0;
             state.stableCount = 0;
             updateLiveCountUI(0);
             const prof = getActiveProfile();
-            setModelStatus('ready', prof ? prof.name : '即時辨識', !!prof);
+            setModelStatus('ready', prof ? prof.name : '搵緊重複物件', !!prof);
             showLearnToast(prof ? `已鎖定：${prof.name}` : '已切回自動辨識');
         }
 
@@ -2797,6 +2943,8 @@
         async function openPhotoMode(dataUrl, presetObjects, presetCategory = '') {
             state.currentPhotoDataUrl = dataUrl;
             state.targetCategory = presetCategory || '';
+            state.discoveredGroups = [];
+            state.activeGroupIndex = 0;
             state.editMode = false;
             state.isPlaying = false;
             state.currentStep = 0;
@@ -2808,6 +2956,7 @@
             updateEditButtonUI();
             updatePlayButtonUI();
             updateEditStatUI();
+            renderGroupPickerBar();
             hideFocusHalo();
             el.markersLayer.innerHTML = '';
             el.dotStrip.innerHTML = '';
@@ -2829,15 +2978,17 @@
                 return;
             }
 
-            // 開始分析相片中的同類目標物件
+            // 開始兩階段分析：背後先認出重複出現的物件，再開始逐個數
             state.analyzing = true;
+            setAnalyzingText('搵緊重複物件...');
             el.analyzingOverlay.classList.remove('hidden');
 
             const pinnedProfile = getActiveProfile();
             let result = null;
 
-            // 優先 1：若已鎖定某款「記憶庫」自學物件，直接使用該特徵精準數出 (超快且準)
+            // 優先 1：若用家喺記憶庫明確鎖定咗某款物件，直接數該物件
             if (pinnedProfile && state.lastCapturedImg) {
+                setAnalyzingText(`數緊「${pinnedProfile.name}」...`);
                 const iw = state.lastCapturedImg.naturalWidth || state.lastCapturedImg.width;
                 const ih = state.lastCapturedImg.naturalHeight || state.lastCapturedImg.height;
                 const protoObjs = detectWithPrototype(state.lastCapturedImg, iw, ih, pinnedProfile, { maxDim: 256, maxCount: 60 });
@@ -2846,14 +2997,64 @@
                 }
             }
 
-            // 優先 2：嘗試雲端視覺模型 (無 API Key 環境會即刻跳過唔拖慢)
+            // 優先 2：Gemini Vision 真正兩階段辨識 (第 1 次搵重複物件 → 第 2 次專注數數)
             if ((!result || result.objects.length === 0) && !state.geminiUnavailable) {
-                result = await analyzeWithGemini(dataUrl);
+                const discovery = await discoverRepeatingObjectsWithGemini(dataUrl);
+                if (discovery && Array.isArray(discovery.repeatingGroups) && discovery.repeatingGroups.length > 0) {
+                    const sortedGroups = [...discovery.repeatingGroups].sort((a, b) => {
+                        if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+                        return (b.approxCount || 0) - (a.approxCount || 0);
+                    });
+                    state.discoveredGroups = sortedGroups.map(g => ({
+                        name: g.name,
+                        visualHint: g.visualHint,
+                        approxCount: g.approxCount || 2,
+                        source: 'gemini',
+                        objects: null
+                    }));
+                    state.activeGroupIndex = 0;
+
+                    const primary = state.discoveredGroups[0];
+                    state.targetCategory = primary.name;
+                    updateCategoryTagUI();
+                    setAnalyzingText(`數緊「${primary.name}」...`);
+
+                    const countedObjs = await countSpecificObjectWithGemini(dataUrl, primary);
+                    if (countedObjs && countedObjs.length > 0) {
+                        primary.objects = countedObjs;
+                        result = { targetCategory: primary.name, objects: countedObjs };
+                    }
+                } else if (discovery && discovery.fallbackSingle) {
+                    const singleTarget = {
+                        name: discovery.fallbackSingle,
+                        visualHint: 'the single main foreground countable object'
+                    };
+                    state.targetCategory = singleTarget.name;
+                    updateCategoryTagUI();
+                    setAnalyzingText(`數緊「${singleTarget.name}」...`);
+                    const countedObjs = await countSpecificObjectWithGemini(dataUrl, singleTarget);
+                    if (countedObjs && countedObjs.length > 0) {
+                        result = { targetCategory: singleTarget.name, objects: countedObjs };
+                    }
+                }
             }
 
-            // 優先 3：升級版分格 COCO-SSD + 2D 距離變換分離 + 同色前景群組偵測
+            // 優先 3：離線後備兩階段辨識 (COCO-SSD 重複群組發現 + 記憶庫 + 嚴格同色形狀群組)
             if (!result || !result.objects || result.objects.length === 0) {
-                result = await analyzeWithCocoFallback(dataUrl);
+                setAnalyzingText('搵緊重複物件...');
+                const localRes = await analyzeWithCocoFallback(dataUrl);
+                if (localRes && Array.isArray(localRes.groups) && localRes.groups.length > 0) {
+                    state.discoveredGroups = localRes.groups.map(g => ({
+                        name: g.name,
+                        visualHint: '',
+                        approxCount: g.items.length,
+                        source: 'local',
+                        objects: sortObjectsReadingOrder(deduplicateObjects(g.items))
+                    }));
+                    state.activeGroupIndex = 0;
+                    setAnalyzingText(`數緊「${localRes.targetCategory}」...`);
+                }
+                result = localRes;
             }
 
             state.targetCategory = result?.targetCategory || '';
@@ -2864,6 +3065,72 @@
             state.analyzing = false;
             el.analyzingOverlay.classList.add('hidden');
             updateCategoryTagUI();
+            renderGroupPickerBar();
+            finishAnalysis();
+        }
+
+        function setAnalyzingText(text) {
+            if (el.analyzingText) el.analyzingText.textContent = text;
+        }
+
+        function renderGroupPickerBar() {
+            const bar = el.groupPickerBar;
+            if (!bar) return;
+            bar.innerHTML = '';
+            // 只有背後搵到 2 種或以上重複物件時，先顯示精簡切換小標
+            if (!state.discoveredGroups || state.discoveredGroups.length <= 1) {
+                bar.classList.add('hidden');
+                return;
+            }
+            bar.classList.remove('hidden');
+            state.discoveredGroups.forEach((group, idx) => {
+                const isActive = idx === state.activeGroupIndex;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = isActive
+                    ? 'px-3.5 py-1 rounded-full bg-amber-400 text-slate-900 border-2 border-white text-xs sm:text-sm font-black shadow-md transition-all'
+                    : 'px-3.5 py-1 rounded-full bg-white/75 hover:bg-white text-slate-700 text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-95';
+                const countBadge = group.objects ? group.objects.length : group.approxCount;
+                btn.textContent = `${group.name} (${countBadge})`;
+                btn.addEventListener('click', () => {
+                    initAudio();
+                    switchDiscoveredGroup(idx);
+                });
+                bar.appendChild(btn);
+            });
+        }
+
+        async function switchDiscoveredGroup(index) {
+            if (state.analyzing || index === state.activeGroupIndex) return;
+            const group = state.discoveredGroups[index];
+            if (!group) return;
+
+            pauseCounting();
+            state.editMode = false;
+            updateEditButtonUI();
+            state.activeGroupIndex = index;
+            state.targetCategory = group.name;
+            updateCategoryTagUI();
+            renderGroupPickerBar();
+
+            if (!group.objects && group.source === 'gemini' && !state.geminiUnavailable) {
+                state.analyzing = true;
+                setAnalyzingText(`數緊「${group.name}」...`);
+                el.analyzingOverlay.classList.remove('hidden');
+                const counted = await countSpecificObjectWithGemini(state.currentPhotoDataUrl, group);
+                group.objects = counted ? sortObjectsReadingOrder(deduplicateObjects(counted)) : [];
+                state.analyzing = false;
+                el.analyzingOverlay.classList.add('hidden');
+            }
+
+            state.objects = sortObjectsReadingOrder(deduplicateObjects(group.objects || []));
+            state.sessionPositives = [];
+            state.sessionNegatives = [];
+            if (state.objects.length > 0 && state.lastCapturedImg) {
+                seedSessionSamplesFromObjects(state.lastCapturedImg, state.objects);
+            }
+            renderGroupPickerBar();
+            resetCounting();
             finishAnalysis();
         }
 
@@ -2893,68 +3160,12 @@
         }
 
         /* =====================================================================
-         * 7. Gemini Vision 精準同類物件計數 (排除雜物、分離緊貼物件、直接輸出中心點)
+         * 7. Gemini Vision 兩階段辨識 (先認出重複物件 → 再專注逐件定位數數)
          * ===================================================================== */
-        async function analyzeWithGemini(dataUrl) {
-            const base64Data = dataUrl.split(',')[1];
-            const mimeType = dataUrl.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
-
+        async function callGeminiJson(payload) {
             const apiKey = ""; // 環境會自動注入
             const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
 
-            const payload = {
-                systemInstruction: {
-                    parts: [{
-                        text: [
-                            "You are a precision object-counting engine for a Hong Kong learning app that counts ONLY ONE SINGLE CATEGORY of identical or same-type foreground objects.",
-                            "Follow these strict rules:",
-                            "1. CATEGORY FILTERING: First identify the ONE dominant foreground group of same-type countable objects the student is focusing on (e.g., apples, blocks, coins, pencils, cups, candies, bottle caps, marbles, erasers, toys). COMPLETELY IGNORE all unrelated background objects, clutter, table surfaces, hands, walls, trays, stationery holders, or stray single items of a different type.",
-                            "2. TOUCHING / CLOSELY-PACKED SEPARATION: Look very carefully at clusters where same-type objects touch, sit side-by-side, or slightly overlap. NEVER merge two or more touching objects into one marker. Trace individual edges, highlights, tops, rims, and shadow creases to count every single distinct piece separately.",
-                            "3. CENTER POINTS ONLY: For each individual object belonging to that targetCategory, return its exact visual center coordinate center: [cy, cx] normalized from 0 to 1000, and its approximate diameter size normalized from 0 to 1000. Do NOT duplicate the same object."
-                        ].join("\n")
-                    }]
-                },
-                contents: [{
-                    role: 'user',
-                    parts: [
-                        { text: "請先鎖定相片前景最主要嘅單一「同類物件」，完全篩走其他唔同類嘅雜物；再仔細分開貼得近或接觸緊嘅每一件獨立物件，列出每件物件正中心點座標。" },
-                        { inlineData: { mimeType, data: base64Data } }
-                    ]
-                }],
-                generationConfig: {
-                    responseMimeType: "application/json",
-                    responseSchema: {
-                        type: "OBJECT",
-                        properties: {
-                            targetCategory: {
-                                type: "STRING",
-                                description: "Short Traditional Chinese name of the single dominant category being counted"
-                            },
-                            objects: {
-                                type: "ARRAY",
-                                items: {
-                                    type: "OBJECT",
-                                    properties: {
-                                        center: {
-                                            type: "ARRAY",
-                                            items: { type: "INTEGER" },
-                                            description: "[cy, cx] exact visual center normalized 0 to 1000"
-                                        },
-                                        size: {
-                                            type: "INTEGER",
-                                            description: "Approximate object diameter normalized 0 to 1000"
-                                        }
-                                    },
-                                    required: ["center"]
-                                }
-                            }
-                        },
-                        required: ["targetCategory", "objects"]
-                    }
-                }
-            };
-
-            // 指數退避重試 (最多 2 次；若無 API Key 如公開網頁環境則立即停止重試)
             const delays = [1000, 2000];
             for (let attempt = 0; attempt <= delays.length; attempt++) {
                 try {
@@ -2978,24 +3189,7 @@
                     const result = await response.json();
                     const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
                     if (!text) return null;
-
-                    const parsed = JSON.parse(text);
-                    if (!Array.isArray(parsed.objects)) return null;
-
-                    const targetCat = parsed.targetCategory || '';
-                    const objs = parsed.objects
-                        .filter(o => Array.isArray(o.center) && o.center.length === 2)
-                        .map(o => {
-                            const cy = clamp(o.center[0], 0, 1000);
-                            const cx = clamp(o.center[1], 0, 1000);
-                            const d = clamp(o.size || 85, 36, 260);
-                            return makeObjectRecord({
-                                cx, cy, w: d, h: d,
-                                name: targetCat || '物件'
-                            });
-                        });
-
-                    return { targetCategory: targetCat, objects: objs };
+                    return JSON.parse(text);
                 } catch (err) {
                     if (attempt < delays.length) {
                         await new Promise(r => setTimeout(r, delays[attempt]));
@@ -3007,48 +3201,221 @@
             return null;
         }
 
+        // 階段 1：唔急住數座標，先認出畫面入面所有「重複出現 (>= 2 件)」的同類前景物件
+        async function discoverRepeatingObjectsWithGemini(dataUrl) {
+            const base64Data = dataUrl.split(',')[1];
+            const mimeType = dataUrl.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
+
+            const payload = {
+                systemInstruction: {
+                    parts: [{
+                        text: [
+                            "You are Step 1 of a 2-step precision object-counting system for students.",
+                            "Do NOT output coordinates yet. First carefully examine the entire image and identify what REPEATING same-type foreground objects appear 2 or more times.",
+                            "Ignore background furniture, table textures, walls, hands, shadows, reflections, containers, and one-off stray objects unless zero repeating groups exist.",
+                            "For each repeating group, give a concise Traditional Chinese name, a crisp visualHint describing exact color/shape/material/relative size so Step 2 can lock onto ONLY those objects, an approximate integer count (>= 2), and mark isPrimary=true for the single main group closest to center/foreground."
+                        ].join("\n")
+                    }]
+                },
+                contents: [{
+                    role: 'user',
+                    parts: [
+                        { text: "請先認出呢張相入面有咩「重複出現（2 件或以上）」嘅同類前景物件，忽略單件雜物同背景。列出各組名稱、外觀特徵同大概數量，並標出學生最想數嘅主要嗰組。" },
+                        { inlineData: { mimeType, data: base64Data } }
+                    ]
+                }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            repeatingGroups: {
+                                type: "ARRAY",
+                                items: {
+                                    type: "OBJECT",
+                                    properties: {
+                                        name: {
+                                            type: "STRING",
+                                            description: "Short Traditional Chinese name of the repeating object type"
+                                        },
+                                        visualHint: {
+                                            type: "STRING",
+                                            description: "Concise color, shape, material, and size description to distinguish these exact items from everything else"
+                                        },
+                                        approxCount: {
+                                            type: "INTEGER",
+                                            description: "Approximate count (>= 2)"
+                                        },
+                                        isPrimary: {
+                                            type: "BOOLEAN",
+                                            description: "True for the single main group being focused on"
+                                        }
+                                    },
+                                    required: ["name", "visualHint", "approxCount", "isPrimary"]
+                                }
+                            },
+                            fallbackSingle: {
+                                type: "STRING",
+                                description: "Empty string if repeatingGroups is non-empty; otherwise short Traditional Chinese name of 1 main foreground object"
+                            }
+                        },
+                        required: ["repeatingGroups"]
+                    }
+                }
+            };
+
+            return await callGeminiJson(payload);
+        }
+
+        // 階段 2：拎住階段 1 鎖定咗嘅目標特徵，100% 專注定位同分離每一件獨立物件
+        async function countSpecificObjectWithGemini(dataUrl, targetGroup) {
+            const base64Data = dataUrl.split(',')[1];
+            const mimeType = dataUrl.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
+
+            const payload = {
+                systemInstruction: {
+                    parts: [{
+                        text: [
+                            "You are Step 2 of a 2-step precision object-counting system.",
+                            `TARGET LOCKED: Count ONLY every single instance of "${targetGroup.name}" (${targetGroup.visualHint}).`,
+                            "Rules:",
+                            "1. IGNORE EVERYTHING ELSE: Completely exclude any item that does not match the target name and visual description (no background clutter, shadows, reflections, hands, or other repeating categories).",
+                            "2. LAYOUT FIRST: Briefly write layoutScan describing how the matching objects are arranged row-by-row or in clusters (noting any touching pairs or hidden edges).",
+                            "3. EXACT SEPARATION: NEVER merge two touching or overlapping target objects into one point, and NEVER place two points on the same single object.",
+                            "4. CENTER POINTS: Return center: [cy, cx] normalized 0..1000 at the exact visual center of each distinct target item, plus approximate diameter size (0..1000)."
+                        ].join("\n")
+                    }]
+                },
+                contents: [{
+                    role: 'user',
+                    parts: [
+                        { text: `而家只數相片入面每一件「${targetGroup.name}」（特徵：${targetGroup.visualHint}）。先用一行描述分佈（特別留意邊啲貼埋一齊），再逐一列出每件正中心點座標，千祈唔好漏數或重複數。` },
+                        { inlineData: { mimeType, data: base64Data } }
+                    ]
+                }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            layoutScan: {
+                                type: "STRING",
+                                description: "Brief row/cluster count summary before listing coordinates"
+                            },
+                            objects: {
+                                type: "ARRAY",
+                                items: {
+                                    type: "OBJECT",
+                                    properties: {
+                                        center: {
+                                            type: "ARRAY",
+                                            items: { type: "INTEGER" },
+                                            description: "[cy, cx] exact visual center normalized 0 to 1000"
+                                        },
+                                        size: {
+                                            type: "INTEGER",
+                                            description: "Approximate object diameter normalized 0 to 1000"
+                                        }
+                                    },
+                                    required: ["center"]
+                                }
+                            }
+                        },
+                        required: ["layoutScan", "objects"]
+                    }
+                }
+            };
+
+            const parsed = await callGeminiJson(payload);
+            if (!parsed || !Array.isArray(parsed.objects)) return null;
+
+            return parsed.objects
+                .filter(o => Array.isArray(o.center) && o.center.length === 2)
+                .map(o => {
+                    const cy = clamp(o.center[0], 0, 1000);
+                    const cx = clamp(o.center[1], 0, 1000);
+                    const d = clamp(o.size || 85, 36, 260);
+                    return makeObjectRecord({
+                        cx, cy, w: d, h: d,
+                        name: targetGroup.name || '物件'
+                    });
+                });
+        }
+
         async function analyzeWithCocoFallback(dataUrl) {
             try {
                 const img = state.lastCapturedImg || await loadImageElement(dataUrl);
                 const iw = img.naturalWidth || img.width;
                 const ih = img.naturalHeight || img.height;
 
-                let bestResult = { targetCategory: '', objects: [] };
+                let bestResult = { targetCategory: '', objects: [], groups: [] };
 
-                // A. 升級版全圖 + 2×2 重疊分格 COCO-SSD + 2D 峰值分離
+                // A. 階段 1 + 2：高門檻全圖/安全分格 COCO-SSD，先認出重複出現的物件群組
                 if (!state.cocoModel) {
                     await loadCocoModel();
                 }
                 if (state.cocoModel) {
                     const preds = await detectWithCocoTiled(img);
-                    const cocoRes = processDetectionsPipeline(img, iw, ih, preds, null);
-                    bestResult = {
-                        targetCategory: cocoRes.dominantLabel,
-                        objects: cocoRes.objects
-                    };
+                    const cocoRes = processDetectionsPipeline(img, iw, ih, preds, null, {
+                        requireRepeating: true,
+                        allowSingleFallback: false,
+                        minScore: 0.44
+                    });
+                    if (cocoRes.objects.length >= 2) {
+                        bestResult = {
+                            targetCategory: cocoRes.dominantLabel,
+                            objects: cocoRes.objects,
+                            groups: cocoRes.groups
+                        };
+                    }
                 }
 
-                // B. 嘗試記憶庫所有已學物件 (尤其擅長積木、波子、硬幣、樽蓋等非預設物件)
-                if (bestResult.objects.length === 0 && state.learnedProfiles.length > 0) {
+                // B. 嘗試記憶庫所有已學物件 (只接受找到 >= 2 件重複物件)
+                if (bestResult.objects.length < 2 && state.learnedProfiles.length > 0) {
                     for (const prof of state.learnedProfiles) {
                         const objs = detectWithPrototype(img, iw, ih, prof, { maxDim: 256, maxCount: 60 });
                         if (objs.length > bestResult.objects.length && objs.length >= 2) {
-                            bestResult = { targetCategory: prof.name, objects: objs };
+                            bestResult = {
+                                targetCategory: prof.name,
+                                objects: objs,
+                                groups: [{ name: prof.name, items: objs }]
+                            };
                         }
                     }
                 }
 
-                // C. 若仍然少於 2 件物件，自動啟動「枱面同色／同大細前景群組 + 2D 分離」
+                // C. 若仍然搵唔到重複物件，先啟動嚴格「形狀緊湊＋同色＋大細相近」重複群組偵測
                 if (bestResult.objects.length < 2) {
-                    const genericRes = detectGenericSameObjects(img, iw, ih);
+                    const genericRes = detectGenericRepeatingShapes(img, iw, ih);
                     if (genericRes.objects.length >= 2) {
-                        bestResult = genericRes;
+                        bestResult = {
+                            targetCategory: genericRes.targetCategory,
+                            objects: genericRes.objects,
+                            groups: [{ name: genericRes.targetCategory, items: genericRes.objects }]
+                        };
+                    }
+                }
+
+                // D. 最後先允許單件清晰前景物件 (例如學生只擺咗 1 個蘋果)
+                if (bestResult.objects.length === 0 && state.cocoModel) {
+                    const singlePreds = await state.cocoModel.detect(img, 20, 0.56);
+                    const singleRes = processDetectionsPipeline(img, iw, ih, singlePreds, null, {
+                        requireRepeating: false,
+                        allowSingleFallback: true,
+                        minScore: 0.56
+                    });
+                    if (singleRes.objects.length > 0) {
+                        bestResult = {
+                            targetCategory: singleRes.dominantLabel,
+                            objects: singleRes.objects,
+                            groups: singleRes.groups
+                        };
                     }
                 }
 
                 return bestResult;
             } catch (e) {
-                return { targetCategory: '', objects: [] };
+                return { targetCategory: '', objects: [], groups: [] };
             }
         }
 
@@ -3466,6 +3833,8 @@
             state.liveDisplayMarkers = [];
             state.lockedClass = null;
             state.lockedLabel = '';
+            state.liveCandidateClass = null;
+            state.liveCandidateFrames = 0;
             state.emptyDetectFrames = 0;
             state.stableCount = 0;
             updateLiveCountUI(0);
